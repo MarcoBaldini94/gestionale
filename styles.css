@@ -1119,3 +1119,12 @@ pre.hub-test{white-space:pre-wrap;word-break:break-all;font:12px/1.5 var(--f-mon
 .cp-tot b,.cp-vv b{white-space:nowrap}
 .tu-nav h3{display:block;text-align:center}
 .tu-nav h3 small{display:block;margin-top:2px;letter-spacing:.02em;text-transform:none}
+/* v74: turni dal calendario del telefono */
+.tu-c.tu-cal b::after{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--accent);margin-left:4px;vertical-align:2px}
+.cal-l{display:grid;gap:0;margin-top:8px}
+.cal-r{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.cal-r > span{display:grid;gap:2px;min-width:0}
+.cal-r b{font-size:14px;overflow-wrap:anywhere}
+.cal-r small{color:var(--muted);font-size:12px}
+.cal-r .in{width:auto;max-width:46%;flex:none;min-height:38px}
+#cal-box code{font-family:var(--f-mono);font-size:12px}

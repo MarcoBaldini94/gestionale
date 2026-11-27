@@ -3,7 +3,7 @@
 /* ================= modello dati ================= */
 /* v46: versione dei dati scritta in ogni backup (S.appVer). Una copia dell'app più vecchia di quella che ha salvato
    l'ultimo backup sul PC non lo adotta e non lo sovrascrive (perderebbe i campi nuovi, es. i collegamenti): chiede di ricaricare. */
-const APP_VER=55;
+const APP_VER=56;
 const MESI=["Gennaio","Febbraio","Marzo","Aprile","Maggio","Giugno","Luglio","Agosto","Settembre","Ottobre","Novembre","Dicembre"];
 const FONTI=[["lp","Libera professione","P.IVA forfettario"],["gm","Guardia medica","già tassata dall'ASL"],["ssn","Stipendio SSN","netto in busta"],["sond","Sondaggi","netto"],["spec","Borsa specializzazione","esente"],["ext","Entrate extra (dai conti)","dagli estratti conto"],["altro","Altro",""],["intra","Intramoenia / aggiuntiva","lordo dal cedolino, già nel netto SSN"]];
 const FONTI_Y=Y=>(+Y>=2027?["ssn","intra","sond","ext","altro"]:["lp","gm","ssn","intra","sond","spec","ext","altro"]).map(k=>FONTI.find(f=>f[0]===k));
@@ -22,7 +22,7 @@ const scadRow=(voce,anno,auto,frazione,scadenza)=>({id:uid(),voce,anno,auto:auto
 const isY=y=>/^\d{4}$/.test(String(y));
 
 function defaults(){const y=new Date().getFullYear();return{v:3,anni:{[y]:{...DEF_ANNO}},globali:{...DEF_GLOB},registro:[],patrimonio:{[y]:blankPat()},
-  chiusure:{},chiusureInv:{},movAbbNo:[],movNote:{},prestiti:[],straordNoMedia:true,fondo:{capitale:null},etfBase:null,prev:{entrate:null,spese:null,inv:null},gen:[],ricorrenti:[],fondoMov:[],scadenzario:["qa","qb","imp"].map(a=>scadRow(AUTO_LBL[a]+" "+y,y,a)),accantonato:null,sondExt:null,ced:null,movCond:["spesa","svago"],sondCanali:{},vincolato:{fineco:[]},patEstr:[],patEstrF:[],patEstrI:[],link:[],linkMem:{},turni:{},aggCert:{}};}
+  chiusure:{},chiusureInv:{},movAbbNo:[],movNote:{},prestiti:[],straordNoMedia:true,fondo:{capitale:null},etfBase:null,prev:{entrate:null,spese:null,inv:null},gen:[],ricorrenti:[],fondoMov:[],scadenzario:["qa","qb","imp"].map(a=>scadRow(AUTO_LBL[a]+" "+y,y,a)),accantonato:null,sondExt:null,ced:null,movCond:["spesa","svago"],sondCanali:{},vincolato:{fineco:[]},patEstr:[],patEstrF:[],patEstrI:[],link:[],linkMem:{},turni:{},aggCert:{},calMap:{}};}
 
 /* conversione dal formato del foglio (v1/v2): mesi → registro movimenti, parametri → tabella per anno */
 function migrate(o){
@@ -89,7 +89,8 @@ function sanitize(s){
   o.straordNoMedia=s.straordNoMedia!==false;
   o.aggCert={};if(s.aggCert&&typeof s.aggCert==="object")Object.entries(s.aggCert).forEach(([k,v])=>{const x=num(v);if(/^\d{4}-\d{2}$/.test(k)&&x!=null&&x>=0&&x<=300)o.aggCert[k]=x;});
   o.turni={};if(s.turni&&typeof s.turni==="object")Object.keys(s.turni).filter(k=>dOk(k)).sort().slice(-1500).forEach(k=>{const v=s.turni[k];if(!v||typeof v!=="object")return;const t={};
-   ["n","f","fe","rc"].forEach(f=>{if(v[f])t[f]=1;});const a=num(v.a);if(a!=null&&a>0&&a<=24)t.a=Math.round(a*100)/100;if(Object.keys(t).length)o.turni[k]=t;});
+   ["n","f","fe","rc"].forEach(f=>{if(v[f])t[f]=1;});const a=num(v.a);if(a!=null&&a>0&&a<=24)t.a=Math.round(a*100)/100;if(Object.keys(t).length){if(v.c)t.c=1;o.turni[k]=t;}});
+  o.calMap={};if(s.calMap&&typeof s.calMap==="object")Object.entries(s.calMap).slice(0,300).forEach(([k,v])=>{if(k&&k.length<=80&&["n","f","a","fe","rc"].includes(v))o.calMap[k]=v;});
   o.movCond=Array.isArray(s.movCond)?s.movCond.filter(k=>["casa","spesa","svago","viaggi","carburante","vita","straord"].includes(k)):["spesa","svago"];
   o.ricorrenti=(Array.isArray(s.ricorrenti)?s.ricorrenti:[]).filter(t=>t&&typeof t==="object").map(t=>({id:str(t.id)||uid(),voce:str(t.voce),
     mese:Math.min(12,Math.max(1,num(t.mese)??1)),importo:num(t.importo),variabile:t.variabile===true,esclusi:(Array.isArray(t.esclusi)?t.esclusi:[]).filter(y=>typeof y==="number"||/^\d{4}-\d{2}$/.test(y)),
@@ -1406,7 +1407,7 @@ function hubSeen(ok,err){const now=Date.now();
 async function hubFetch(path,opt){
  const url=hubUrl();if(!url)throw new Error("indirizzo non impostato");
  /* v63: gli archivi (estratti ~0,6 MB) su Tailscale via relay possono superare 10 s */
- const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),/archivio|aggiorna|ultimo/.test(path)?45000:15000);
+ const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),/archivio|aggiorna|ultimo|calendario/.test(path)?45000:15000);
  try{const r=await fetch(url+path,Object.assign({signal:ctl.signal,cache:"no-store"},opt||{}));
   let j=null;try{j=await r.json()}catch(e){}
   hubSeen(true);
@@ -1478,7 +1479,7 @@ async function hubSync(force){
    già aggiornati (prima partiva insieme agli altri: due backup a distanza di pochi secondi). */
 let SYNC_P=null;
 function syncAll(){if(SYNC_P)return SYNC_P;
- SYNC_P=(async()=>{await hubPull();await Promise.allSettled([sondSync(false),cedSync(false),cartSync(false),movSync(false)]);if(dirty)save();await hubSync(false);})()
+ SYNC_P=(async()=>{await hubPull();await Promise.allSettled([sondSync(false),cedSync(false),cartSync(false),movSync(false),calSync(false)]);if(dirty)save();await hubSync(false);})()
   .catch(e=>console.warn("sincronizzazione",e)).finally(()=>{SYNC_P=null;});return SYNC_P;}
 function scheduleHub(){clearTimeout(hubTimer);hubTimer=setTimeout(()=>hubSync(false),8000)}
 
@@ -2055,7 +2056,7 @@ V.turni=()=>{const H=turniOre();if(!TU_M)TU_M=TODAY.slice(0,7);if(TU_H==null)TU_
    diff=p.giorni>0&&((!!t.n!==r.n)||(!!t.f!==r.f)||(!!t.fe!==r.fe));if(diff){nDiff++;lab+=", diverso dal piano";}}
   else{tags=TU_K.filter(([k])=>t[k]).map(([k])=>`<i class="tu-t tu-${k}">${TU_S[k]}${k==="a"?" "+hmF(t.a):""}</i>`).join("");
    lab+=TU_K.filter(([k])=>t[k]).map(([k,l])=>", "+l.toLowerCase()+(k==="a"?" "+hmF(t.a)+" ore":"")).join("");}
-  cells+=`<button class="tu-c${fest?" tu-fest":""}${d===TODAY?" tu-oggi":""}${diff?" tu-diff":""}${d===TU_R0?" tu-r0":""}" data-act="tu-day" data-d="${d}" aria-label="${esc(lab)}" ${READONLY?"disabled":""}><b>${g}</b>${tags}</button>`;}
+  cells+=`<button class="tu-c${fest?" tu-fest":""}${d===TODAY?" tu-oggi":""}${diff?" tu-diff":""}${d===TU_R0?" tu-r0":""}${t.c&&!cart?" tu-cal":""}" data-act="tu-day" data-d="${d}" aria-label="${esc(lab)}" ${READONLY?"disabled":""}><b>${g}</b>${tags}</button>`;}
  const tool=TU_K.map(([k,l])=>`<button class="tu-tool tu-${k}${TU_T===k?" on":""}" data-act="tu-tool" data-t="${k}" aria-pressed="${TU_T===k}">${l}</button>`).join("")+`<button class="tu-tool tu-x${TU_T==="x"?" on":""}" data-act="tu-tool" data-t="x" aria-pressed="${TU_T==="x"}">Cancella</button>`;
  const tool2=`<button class="tu-tool tu-cw${TU_T==="cw"?" on":""}" data-act="tu-tool" data-t="cw" aria-pressed="${TU_T==="cw"}">Copia settimana</button><button class="tu-tool tu-rg${TU_RNG?" on":""}" data-act="tu-rng" aria-pressed="${TU_RNG}" ${TU_T==="cw"?"disabled":""}>Più giorni</button>`;
  const hint=TU_T==="cw"?"Tocca un giorno: la sua settimana (lunedì–domenica) prende i turni della settimana prima, solo nei giorni ancora vuoti."
@@ -2075,7 +2076,7 @@ V.turni=()=>{const H=turniOre();if(!TU_M)TU_M=TODAY.slice(0,7);if(TU_H==null)TU_
    ${row("Notti di guardia",p.n,cN,v=>String(Math.round(v)))}${row("Guardie festive",p.f,cF,v=>String(Math.round(v)))}${row("Ore di aggiuntiva",p.a,cA,v=>hmF(v))}${row("Giorni di ferie",p.fe.length,cFe.length,v=>String(Math.round(v)))}</tbody></table></div>
    ${soloP.length||soloC.length?`<p class="note">${soloP.length?`Ferie nel piano ma non nel cartellino: ${soloP.join(", ")}. `:""}${soloC.length?`Ferie nel cartellino ma non nel piano: ${soloC.join(", ")}.`:""}</p>`:""}
    <p class="note">L'aggiuntiva pagata è quella certificata dalla U.O.C. Libera Professione, che può differire dalle ore timbrate. Le notti si confrontano per numero: nel cartellino le ore di una notte stanno sul giorno di uscita.</p></div>`;}
- const fut=Object.keys(S.turni||{}).filter(k=>k>=ym+"-01").length;
+ const fut=Object.keys(S.turni||{}).filter(k=>k>=ym+"-01"&&!S.turni[k].c).length;
  return `<section class="sheet">
  <div class="sheet-h"><h2>Calendario</h2><p>Un mese alla volta: i turni che hai in programma e, quando il cartellino arriva, quelli timbrati. Dal piano si ricavano subito ore e compensi stimati, senza aspettare il cartellino.</p></div>
  <div class="box tu-box">
@@ -2091,8 +2092,70 @@ V.turni=()=>{const H=turniOre();if(!TU_M)TU_M=TODAY.slice(0,7);if(TU_H==null)TU_
  <div class="grid tu-sum"><div class="box"><h3>Ore del piano</h3>${riep}<p class="note">Ore medie per notte, festiva e giornata di aggiuntiva ${H.daCart?"dai cartellini letti":"predefinite (12 h, 12 h, 4 h): diventano le tue medie quando ci sono cartellini"}.</p></div>
   <div class="box"><h3>Compenso stimato</h3>${soldi}<p class="note">Lordo = ore × tariffa dell'ultimo cedolino. Netto: guardie meno contributi e IRPEF allo scaglione stimato, aggiuntiva meno l'imposta sostitutiva del 15%. Pagato di norma con il cedolino di due mesi dopo; finché il cartellino non c'è, la stima di Finanze usa questo piano.</p></div></div>
  ${cmp}
+ ${calBox()}
 </section>`;};
-function tuPut(d,k,mode){if(k==="x"){delete S.turni[d];return;}const t=Object.assign({},(S.turni||{})[d]||{});
+/* ================= v74: turni dal calendario del telefono (Google Calendar, letto dall'Hub) =================
+   Scelta di Marco (27/11/2026): i turni li segna già nel calendario Samsung/Google con nomi precisi. Il browser non può
+   leggere l'indirizzo segreto iCal di Google (niente CORS), quindi lo legge l'Hub sul PC (indirizzo in hub_config.json,
+   mai nell'app né nel repository) e pubblica GET /api/calendario/eventi → {aggiornato, eventi:[{t titolo, da, a (ultimo
+   giorno compreso), ore (durata se a orario), g giornata intera}]}: solo titoli e date, niente descrizioni o luoghi.
+   S.calMap {titolo normalizzato: n|f|a|fe|rc} dice quali titoli sono turni. applyCal() riscrive nel piano SOLO i giorni
+   da oggi in poi nati dal calendario (S.turni[d].c = 1): un giorno segnato o corretto a mano non viene toccato, e un
+   evento tolto dal calendario sparisce anche dal piano. Gli eventi stanno in localStorage (non nei backup). */
+const CAL_KEY="gestionale-calendario",CAL_STATE_KEY="bilancio-cal-stato";
+let CAL=null,CAL_BUSY=false,CAL_OPEN=false;
+function calState(){return lsJSON(CAL_STATE_KEY)}
+function setCalState(o){lsSet(CAL_STATE_KEY,JSON.stringify(Object.assign(calState(),o)))}
+const calKey=t=>String(t||"").trim().toLowerCase().replace(/\s+/g," ").slice(0,80);
+function calClean(r){if(!r||typeof r!=="object"||!Array.isArray(r.eventi))return null;
+ return{agg:str(r.aggiornato),eventi:r.eventi.filter(e=>e&&typeof e.t==="string"&&e.t.trim()&&dOk(e.da)).slice(0,5000).map(e=>({t:e.t.trim().slice(0,80),da:e.da,a:dOk(e.a)&&e.a>=e.da?e.a:e.da,ore:num(e.ore),g:e.g===true}))};}
+function calLoad(){if(CAL)return CAL;try{CAL=calClean(JSON.parse(lsGet(CAL_KEY)||"null"));}catch(e){CAL=null;}return CAL;}
+const calGuess=t=>{const k=calKey(t);return /nott/.test(k)?"n":/festiv/.test(k)?"f":/aggiuntiv|\balpi\b|liste d.attesa/.test(k)?"a":/ferie/.test(k)?"fe":/recuper/.test(k)?"rc":"";};
+function calGiorni(e){const o=[];for(let x=tuD(e.da),f=tuD(e.a),i=0;x<=f&&i<62;i++){o.push(isoD(x));x=new Date(x.getFullYear(),x.getMonth(),x.getDate()+1);}return o;}
+function applyCal(){const d=calLoad();if(!d||READONLY)return false;const M=S.calMap||{};if(!S.turni)S.turni={};
+ const prima=JSON.stringify(Object.keys(S.turni).sort().map(k=>[k,S.turni[k]])),lim=isoD(new Date(Date.now()+400*864e5));
+ Object.keys(S.turni).forEach(k=>{if(k>=TODAY&&S.turni[k].c)delete S.turni[k];});
+ d.eventi.forEach(e=>{const k=M[calKey(e.t)];if(!k)return;const multi=e.a!==e.da;
+  calGiorni(e).forEach(g=>{if(g<TODAY||g>lim)return;if(multi&&(k==="fe"||k==="rc")&&festivo(tuD(g)))return;
+   const cur=S.turni[g];if(cur&&!cur.c)return; /* segnato a mano: resta com'è */
+   const t=cur||{c:1};
+   if(k==="a")t.a=Math.round((e.ore>0&&e.ore<=24?q25(e.ore):turniOre().hA)*100)/100;else t[k]=1;
+   if(k==="fe"||k==="rc"){["n","f","a",k==="fe"?"rc":"fe"].forEach(x=>delete t[x]);}else{delete t.fe;delete t.rc;}
+   S.turni[g]=t;});});
+ return JSON.stringify(Object.keys(S.turni).sort().map(k=>[k,S.turni[k]]))!==prima;}
+async function calSync(manual){
+ if(CAL_BUSY)return;if(!hubUrl()){if(manual){TU_MSG="Serve l'indirizzo dell'Hub (Collegamenti e backup).";render();}return;}
+ if(!manual&&!calState().on)return; /* da solo si aggiorna soltanto dopo una prima lettura riuscita */
+ CAL_BUSY=true;if(manual){TU_MSG="Leggo il calendario dal PC…";render();}
+ try{const d=calClean(await hubFetch("/api/calendario/eventi"));if(!d)throw new Error("risposta del PC non valida");
+  CAL=d;lsSet(CAL_KEY,JSON.stringify(d));setCalState({check:Date.now(),err:"",on:true});
+  const ch=applyCal();if(ch)scheduleSave();
+  if(manual)TU_MSG=`Calendario letto: ${d.eventi.length} eventi${ch?", piano aggiornato":""}.`;
+  if(ch||manual||current==="turni")afterExternalChange();}
+ catch(e){setCalState({check:Date.now(),err:e.message});if(manual){TU_MSG="Calendario non letto: "+e.message+".";afterExternalChange();}}
+ finally{CAL_BUSY=false;}}
+function calBox(){const d=calLoad(),cs=calState(),M=S.calMap||{},da=isoD(new Date(Date.now()-62*864e5));
+ const T={};(d?d.eventi:[]).forEach(e=>{if(e.a<da)return;const k=calKey(e.t),o=T[k]||(T[k]={k,t:e.t,n:0,next:""});if(e.a>=TODAY){o.n++;if(!o.next||e.da<o.next)o.next=e.da<TODAY?TODAY:e.da;}});
+ const rows=Object.values(T).sort((a,b)=>(M[b.k]?1:0)-(M[a.k]?1:0)||b.n-a.n||a.t.localeCompare(b.t)).slice(0,80);
+ const sugg=rows.filter(r=>!M[r.k]&&calGuess(r.t)),nMap=rows.filter(r=>M[r.k]).length,imp=Object.keys(S.turni||{}).filter(k=>k>=TODAY&&S.turni[k].c).length;
+ const opt=v=>[["","— non è un turno"],...TU_K.map(([k,l])=>[k,l])].map(([k,l])=>`<option value="${k}"${k===v?" selected":""}>${l}</option>`).join("");
+ const noRotta=!cs.on; /* mai letto con successo: probabilmente l'Hub non ha ancora la rotta */
+ return `<details class="box fold" id="cal-box" ${CAL_OPEN?"open":""}><summary><h3>Calendario del telefono <small>${d?`${nMap} ${nMap===1?"nome collegato":"nomi collegati"} · ${imp} ${imp===1?"giorno":"giorni"} nel piano`:"non ancora letto"}</small></h3></summary>
+  <p class="note">I turni che segni nel calendario di Google (lo stesso che vedi nel calendario Samsung) entrano da soli nel piano, da oggi in poi. Li legge il PC di casa: qui arrivano solo titoli e date. Un giorno che segni o correggi a mano nell'app non viene più toccato.</p>
+  <div class="actions"><button class="btn" data-act="tu-cal" ${hubUrl()?"":"disabled"}>Aggiorna dal calendario</button>${sugg.length&&!READONLY?`<button class="btn ghost" data-act="tu-calsug">Usa i ${sugg.length===1?"suggerimento":sugg.length+" suggerimenti"}</button>`:""}</div>
+  <dl class="kv">${kv("Ultima lettura",cs.err?`<span class="neg">non riuscita</span> <small class="muted">${esc(cs.err)}</small>`:cs.check?fmtWhen(cs.check)+(d?` <small class="muted">${d.eventi.length} eventi</small>`:""):"mai")}</dl>
+  ${cs.err&&noRotta?`<p class="note">L'Hub sul PC non ha ancora la lettura del calendario (va aggiunto il modulo <code>calendario_hub.py</code> e l'indirizzo segreto iCal in <code>hub_config.json</code>).</p>`:""}
+  ${rows.length?`<div class="cal-l">${rows.map(r=>`<label class="cal-r"><span><b>${esc(r.t)}</b><small>${r.n?`${r.n} ${r.n===1?"evento":"eventi"} in arrivo · il prossimo ${r.next===TODAY?"oggi":"il "+ddIt(r.next)}`:"nessuno in arrivo"}${!M[r.k]&&calGuess(r.t)?` · suggerito: ${TU_K.find(x=>x[0]===calGuess(r.t))[1].toLowerCase()}`:""}</small></span><select class="in sel cal-sel" data-ck="${esc(r.k)}" aria-label="Tipo di turno per «${esc(r.t)}»" ${READONLY?"disabled":""}>${opt(M[r.k]||"")}</select></label>`).join("")}</div>
+   <p class="note">Scegli per ogni nome che tipo di turno è; gli altri eventi del calendario vengono ignorati. Per l'aggiuntiva le ore sono la durata dell'evento (o le tue ore medie se è a giornata intera); ferie e recupero su più giorni saltano sabati, domeniche e festivi.</p>`:d?`<p class="muted">Nessun evento negli ultimi due mesi o in arrivo.</p>`:""}
+ </details>`;}
+view.addEventListener("toggle",e=>{if(e.target.id==="cal-box")CAL_OPEN=e.target.open;},true);
+view.addEventListener("change",e=>{const t=e.target;if(!t.classList||!t.classList.contains("cal-sel")||READONLY)return;
+ if(!S.calMap)S.calMap={};const k=t.dataset.ck;if(t.value)S.calMap[k]=t.value;else delete S.calMap[k];
+ applyCal();TU_MSG="";scheduleSave();setTimeout(render,0);});
+/* orario d'inizio dell'aggiuntiva per il file .ics: mediana delle timbrature di aggiuntiva dei cartellini (14:00 senza dati) */
+function aggInizio(){const v=[];(S.cart?S.cart.lista:[]).forEach(c=>c.giorni.forEach(g=>g.t.forEach(([e,,k])=>{const m=hm2m(e);if(k==="a"&&m!=null)v.push(m);})));
+ if(!v.length)return 14*60;v.sort((a,b)=>a-b);return Math.round(v[Math.floor(v.length/2)]/15)*15;}
+function tuPut(d,k,mode){if(k==="x"){delete S.turni[d];return;}const t=Object.assign({},(S.turni||{})[d]||{});delete t.c;
  if(k==="a"){const h=TU_H>0&&TU_H<=24?TU_H:turniOre().hA;if(mode==="set"||t.a!==h)t.a=h;else delete t.a;}else if(mode==="set"||!t[k])t[k]=1;else delete t[k];
  if(t[k]&&(k==="fe"||k==="rc")){["n","f","a",k==="fe"?"rc":"fe"].forEach(x=>delete t[x]);}
  else if(t[k]&&["n","f","a"].includes(k)){delete t.fe;delete t.rc;}
@@ -2100,7 +2163,7 @@ function tuPut(d,k,mode){if(k==="x"){delete S.turni[d];return;}const t=Object.as
 function tuSet(d){if(READONLY)return;const k=TU_T;TU_MSG="";
  if(k==="cw"){const x=tuD(d),mon=new Date(x.getFullYear(),x.getMonth(),x.getDate()-((x.getDay()+6)%7));let n=0;
   for(let i=0;i<7;i++){const dst=isoD(new Date(mon.getFullYear(),mon.getMonth(),mon.getDate()+i)),src=isoD(new Date(mon.getFullYear(),mon.getMonth(),mon.getDate()+i-7));
-   if(S.turni[src]&&!S.turni[dst]){S.turni[dst]=Object.assign({},S.turni[src]);n++;}}
+   if(S.turni[src]&&!S.turni[dst]){S.turni[dst]=Object.assign({},S.turni[src]);delete S.turni[dst].c;n++;}}
   TU_MSG=n?`${n===1?"Copiato un giorno":"Copiati "+n+" giorni"} dalla settimana precedente.`:"Niente da copiare: la settimana prima è vuota oppure questa ha già i suoi turni.";
   if(n)scheduleSave();render();return;}
  if(TU_RNG){if(!TU_R0){TU_R0=d;TU_MSG="Primo giorno: "+dIt(d)+". Ora tocca l'ultimo.";render();return;}
@@ -2111,16 +2174,18 @@ function tuSet(d){if(READONLY)return;const k=TU_T;TU_MSG="";
  tuPut(d,k,"toggle");scheduleSave();render();}
 /* v73: esportazione del piano in un file .ics (iCalendar) da aprire con il calendario del telefono. UID stabile per
    giorno e tipo: reimportando, gli eventi già presenti si aggiornano invece di raddoppiare. Notte 20:00–08:00 e festiva
-   08:00–20:00 (orari indicativi, ora locale); aggiuntiva, ferie e recupero come eventi dell'intera giornata. */
-function tuIcs(){const da=(TU_M||TODAY.slice(0,7))+"-01",ks=Object.keys(S.turni||{}).filter(k=>k>=da).sort();
- if(!ks.length){TU_MSG="Nessun turno da esportare da questo mese in poi.";render();return;}
+   08:00–20:00 (orari indicativi, ora locale); aggiuntiva al pomeriggio (inizio = mediana delle timbrature di aggiuntiva,
+   14:00 senza cartellini; durata = ore segnate); ferie e recupero a giornata intera. I giorni arrivati dal calendario
+   del telefono (c) non si esportano: sono già lì. */
+function tuIcs(){const da=(TU_M||TODAY.slice(0,7))+"-01",ks=Object.keys(S.turni||{}).filter(k=>k>=da&&!S.turni[k].c).sort(),a0=aggInizio(),hh=m=>p2(Math.floor(m/60))+p2(m%60)+"00";
+ if(!ks.length){TU_MSG="Nessun turno da esportare da questo mese in poi (quelli arrivati dal calendario sono già lì).";render();return;}
  const z=s=>s.replace(/-/g,""),next=d=>{const x=tuD(d);return isoD(new Date(x.getFullYear(),x.getMonth(),x.getDate()+1));},st=new Date().toISOString().replace(/[-:]/g,"").slice(0,15)+"Z";
  const L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Gestionale//Turni//IT","CALSCALE:GREGORIAN","METHOD:PUBLISH","X-WR-CALNAME:Turni"];let n=0;
  const ev=(d,k,tit,a,b,libero)=>{n++;L.push("BEGIN:VEVENT",`UID:gestionale-turni-${z(d)}-${k}@gestionale`,`DTSTAMP:${st}`,a,b,`SUMMARY:${tit}`,"TRANSP:"+(libero?"TRANSPARENT":"OPAQUE"),"END:VEVENT");};
  ks.forEach(d=>{const t=S.turni[d],D=z(d),N=z(next(d)),g1=`DTSTART;VALUE=DATE:${D}`,g2=`DTEND;VALUE=DATE:${N}`;
   if(t.n)ev(d,"n","Guardia notturna",`DTSTART:${D}T200000`,`DTEND:${N}T080000`);
   if(t.f)ev(d,"f","Guardia festiva",`DTSTART:${D}T080000`,`DTEND:${D}T200000`);
-  if(t.a)ev(d,"a",`Attività aggiuntiva (${hmF(t.a)} h)`,g1,g2);
+  if(t.a)ev(d,"a","Attività aggiuntiva",`DTSTART:${D}T${hh(a0)}`,`DTEND:${D}T${hh(Math.min(a0+Math.round(t.a*60),23*60+59))}`);
   if(t.fe)ev(d,"fe","Ferie",g1,g2,true);
   if(t.rc)ev(d,"rc","Recupero ore",g1,g2,true);});
  L.push("END:VCALENDAR");
@@ -2133,6 +2198,8 @@ view.addEventListener("click",e=>{const b=e.target.closest("[data-act^='tu-']");
  else if(a==="tu-tool"){TU_T=b.dataset.t;TU_R0=null;TU_MSG="";if(TU_T==="cw")TU_RNG=false;render();}
  else if(a==="tu-rng"){TU_RNG=!TU_RNG;TU_R0=null;TU_MSG="";render();}
  else if(a==="tu-ics")tuIcs();
+ else if(a==="tu-cal")calSync(true);
+ else if(a==="tu-calsug"){if(READONLY)return;if(!S.calMap)S.calMap={};const d=calLoad();(d?d.eventi:[]).forEach(ev=>{const k=calKey(ev.t),g=calGuess(ev.t);if(g&&!S.calMap[k])S.calMap[k]=g;});applyCal();scheduleSave();render();}
  else if(a==="tu-m"){TU_M=ymAdd(TU_M||TODAY.slice(0,7),+b.dataset.d);if(!TU_R0)TU_MSG="";render();}
  else if(a==="tu-clear"){const ks=Object.keys(S.turni).filter(k=>k.startsWith(TU_M));if(!ks.length||!confirm(`Togliere i ${ks.length} giorni segnati in ${MESE_L(TU_M).toLowerCase()}?`))return;ks.forEach(k=>delete S.turni[k]);TU_MSG="";scheduleSave();render();}});
 view.addEventListener("change",e=>{if(e.target.id!=="tu-h")return;const v=parseFloat(String(e.target.value).replace(",","."));if(v>0&&v<=24){TU_H=q25(v);e.target.value=fN.format(TU_H);}else e.target.value=fN.format(TU_H);});
