@@ -375,7 +375,7 @@ const yearBar=()=>`<div class="years" role="group" aria-label="Anno">${allYears(
 
 /* ================= schede ================= */
 const TABS=[["home","Home"],["dashboard","Finanze"],["patrimonio","Patrimonio"],["scadenzario","Scadenzario"],["entrate","Entrate"],["tasse","Tasse"],["risparmio","Andamento"],["mese","Resoconto mensile"],["parametri","Parametri"],
- ["lavoro","Lavoro"],["turni","Turni"],["lv-ora","Orario e riposi"],["presenze","Presenze e ferie"],["lv-pag","Guardie e aggiuntiva"],["cedolini","Cedolini"],
+ ["lavoro","Lavoro"],["turni","Calendario"],["lv-ora","Orario e riposi"],["presenze","Recupero e ferie"],["lv-pag","Compensi"],["cedolini","Cedolini"],
  ["sondaggi","Sondaggi"],["collegamenti","Collegamenti e backup"]];
 /* tre sezioni (Lavoro, Finanze, Sondaggi), ognuna con la sua dashboard; ogni scheda torna alla dashboard della sua sezione */
 const DASHES=["dashboard","lavoro","sondaggi"];
@@ -648,8 +648,9 @@ const irpefMarg=x=>(IRPEF_SC.find(([l])=>x<l)||IRPEF_SC[2])[1];
 const p2=n_=>String(n_).padStart(2,"0");
 /* v58: parametri dei cedolini verificati, condivisi da proj() e dalla sezione Lavoro (netto stimato di guardie e aggiuntiva) */
 let CEDP={r:undefined,v:null};
-function cedParams(){if(CEDP.r===S.ced&&CEDP.v)return CEDP.v;
- const ced=(S.ced?S.ced.lista:[]).filter(c=>c.controllo&&c.controllo.ok).sort((a,b)=>a.periodo.localeCompare(b.periodo)),cl=ced[ced.length-1];
+/* v73: gli stessi parametri calcolati su un elenco qualsiasi di cedolini (serve a cedStima: «cosa avrei previsto
+   con i cedolini che c'erano prima di quel mese»). */
+function cedParamsOf(ced){ced=ced.slice().sort((a,b)=>a.periodo.localeCompare(b.periodo));const cl=ced[ced.length-1];
  const comp=(c,f)=>sum(c.voci.filter(v=>v.categoria==="competenza"&&f(v)).map(v=>+v.importo||0)),cat=(c,k)=>sum(c.voci.filter(v=>v.categoria===k).map(v=>+v.importo||0));
  let F=0,cR=0,netFix=null;const impY={};
  ced.forEach(c=>{const Y=(c.dataPagamento||c.periodo).slice(0,4);impY[Y]=(impY[Y]||0)+comp(c,v=>v.tipo!=="prestazioni_aggiuntive")-cat(c,"inps");});
@@ -658,7 +659,9 @@ function cedParams(){if(CEDP.r===S.ced&&CEDP.v)return CEDP.v;
   const m0=irpefMarg(impY[(cl.dataPagamento||cl.periodo).slice(0,4)]||0);
   if(net!=null)netFix=net-V*(1-cR)*(1-m0)-(P-cat(cl,"sostitutiva"));}
  const ass=(ced.find(c=>c.dataAssunzione)||{}).dataAssunzione||"";
- CEDP={r:S.ced,v:{ced,cl,F,cR,netFix,impY,ass,ok:!!cl}};return CEDP.v;}
+ return{ced,cl,F,cR,netFix,impY,ass,ok:!!cl};}
+function cedParams(){if(CEDP.r===S.ced&&CEDP.v)return CEDP.v;
+ CEDP={r:S.ced,v:cedParamsOf((S.ced?S.ced.lista:[]).filter(c=>c.controllo&&c.controllo.ok))};return CEDP.v;}
 /* netto stimato di un compenso del cartellino pagato nel mese ymPag: guardia − contributi − IRPEF allo scaglione
    marginale dell'imponibile dell'anno da cedolini; aggiuntiva − 15% di imposta sostitutiva. null senza cedolini. */
 function lavNetto(tipo,lordo,ymPag){const P=cedParams();if(!P.ok||!(lordo>0))return tipo==="aggiuntiva"&&lordo>0?lordo*0.85:null;
@@ -1222,7 +1225,7 @@ function render(){
  let h=(location.hash||"").slice(1).split("?")[0];if(h==="movimenti")h="mese";current=TABS.some(t=>t[0]===h)?h:"home";
  R=calc(S);if(UY==null||!allYears().includes(UY))UY=R.PY;
  renderTabs();if(current==="sondaggi"&&document.getElementById("sv-frame"))return; // l'app sondaggi resta aperta com'è
- document.getElementById("view").innerHTML=(OLD_APP?`<div class="banner neg-b"><b>App da aggiornare.</b> L'ultimo backup sul PC è stato salvato da una versione più nuova del Gestionale (v${OLD_APP}; questa è la v${APP_VER}). Per non perdere dati questa copia non manda backup finché non la aggiorni. <button class="btn sm" data-act="reload">Ricarica l'app</button></div>`:"")+V[current]();if(current==="sondaggi")svFrameInit();if(current==="mese")movFiltra();psubInit();fillInputs(true);updateOutputs();
+ document.getElementById("view").innerHTML=(OLD_APP?`<div class="banner neg-b"><b>App da aggiornare.</b> L'ultimo backup sul PC è stato salvato da una versione più nuova del Gestionale (v${OLD_APP}; questa è la v${APP_VER}). Per non perdere dati questa copia non manda backup finché non la aggiorni. <button class="btn sm" data-act="reload">Ricarica l'app</button></div>`:"")+(BAD_LOCAL?`<div class="banner neg-b"><b>I dati salvati su questo dispositivo non erano leggibili.</b> ${BAD_LOCAL==="copia"?"Ne ho tenuto una copia sul dispositivo (non viene sovrascritta). ":""}Per riaverli apri <a href="#collegamenti">Collegamenti e backup</a> e ripristina l'ultimo backup dal PC.</div>`:"")+V[current]();if(current==="sondaggi")svFrameInit();if(current==="mese")movFiltra();psubInit();fillInputs(true);updateOutputs();
 }
 /* sotto-sezioni della scheda principale: chiuse di default; 1° tocco apre, 2° tocco apre la scheda; la freccia richiude */
 const PSOPEN=new Set();
@@ -1246,6 +1249,7 @@ function go(b){const d=b.dataset;
  if(d.ym)SY=d.ym.slice(0,4),EDIT=null;
  if(d.tpy)TPY=String(d.tpy);
  if(d.mm)MM=d.mm;
+ if(d.tum){TU_M=d.tum;TU_R0=null;TU_MSG="";}
  if(d.uy)UY=+d.uy;
  GOTO={ym:d.ym,to:d.to,pt:d.pt};
  if((location.hash||"#home").slice(1)===d.tab){render();landGoto();}else location.hash=d.tab;}
@@ -1363,7 +1367,7 @@ view.addEventListener("submit",e=>{
 /* ================= salvataggio sul dispositivo ================= */
 /* I dati stanno nel localStorage di questo browser (come le altre web app su marcobaldini94.github.io).
    Ogni modifica viene anche inviata all'Hub su PC2 (Tailscale) come file di backup nuovo. */
-const LS_KEY="bilancio-personale-v1",LS_AGG="bilancio-personale-agg";
+const LS_KEY="bilancio-personale-v1",LS_AGG="bilancio-personale-agg",LS_BAD="bilancio-personale-illeggibile";
 const HUB_APP="bilancio",HUB_URL_KEY="hub-url",HUB_STATE_KEY="bilancio-hub-stato";
 const SOND_LS_KEY="survey-earnings-tracker-v1",SOND_STATE_KEY="bilancio-sond-stato";
 const st=document.getElementById("status"),stT=document.getElementById("status-t");
@@ -1375,7 +1379,7 @@ const hhmm=d=>new Date(d).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-d
 function fmtWhen(t){if(!t)return "mai";const d=new Date(t),oggi=new Date().toDateString()===d.toDateString();
  return oggi?"oggi alle "+hhmm(d):d.toLocaleDateString("it-IT",{day:"numeric",month:"short",year:"numeric"})+" alle "+hhmm(d);}
 const hasRealData=s=>s.registro.some(r=>!r.ext)||Object.values(s.patrimonio).some(rows=>rows.some(x=>PAT_KEYS.some(k=>x[k]!=null)));
-let timer=null,dirty=false;
+let timer=null,dirty=false,AVVIO_ERR="",BAD_LOCAL=false;
 function scheduleSave(){dirty=true;status("busy","Modifiche in corso…");clearTimeout(timer);timer=setTimeout(save,600);}
 function save(){
  clearTimeout(timer);dirty=false;if(!(S.appVer>APP_VER))S.appVer=APP_VER;
@@ -1383,7 +1387,7 @@ function save(){
  if(lsSet(LS_KEY,JSON.stringify(S))){lsSet(LS_AGG,agg);status("ok","Salvato alle "+hhmm(agg));scheduleHub();}
  else status("err","Salvataggio non riuscito: scarica un backup su file");
 }
-function replaceState(obj){S=load(obj);save();render();}
+function replaceState(obj){S=load(obj);BAD_LOCAL=false;save();render();}
 
 /* ================= backup sul PC (Hub via Tailscale) ================= */
 /* v64: l'indirizzo copiato sul telefono conteneva un carattere invisibile/spazio («jarvis -pc»): il browser rifiutava
@@ -1417,7 +1421,7 @@ let hubBusy=false,hubTimer=null;
    in quel momento). Se sì: dati locali non modificati -> si adotta la versione del PC; modificati -> si chiede.
    Evita che un dispositivo rimasto indietro sovrascriva il PC con dati vecchi (successo il 05/11/2026). */
 const canon=o=>JSON.stringify(o,(k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.keys(v).sort().reduce((a,x)=>(a[x]=v[x],a),{}):v);
-let hubPullBusy=false,OLD_APP=0;
+let hubPullBusy=false,OLD_APP=0,HUB_EMPTY=false,HUB_FIRST_NO=false;
 /* v68: hubPull restituisce true solo se ha potuto controllare il PC. Il 10/11 e l'11/11/2026 una copia vecchia
    dell'app (Samsung Internet, v54) ha mandato al PC dati dell'08/11 sovrascrivendo i collegamenti fatti dopo: il
    controllo non era riuscito (errore di rete / tempo scaduto sul backup da 150 KB, ignorato in silenzio) e l'invio
@@ -1427,9 +1431,9 @@ function hubPull(){if(!hubUrl())return Promise.resolve(false);if(HUB_PULL_P)retu
  HUB_PULL_P=hubPull0().finally(()=>{HUB_PULL_P=null;});return HUB_PULL_P;}
 async function hubPull0(){
  if(hubPullBusy||!hubUrl())return false;hubPullBusy=true;
- try{const el=await hubFetch("/api/"+HUB_APP+"/backup/elenco"),latest=(el&&el.file||[])[0],st=hubState();
+ try{const el=await hubFetch("/api/"+HUB_APP+"/backup/elenco"),latest=(el&&el.file||[])[0],st=hubState();HUB_EMPTY=!latest;
   if(!latest||latest===st.base)return true;
-  const r=await hubFetch("/api/"+HUB_APP+"/backup/ultimo");if(!r||!r.dati)return;
+  const r=await hubFetch("/api/"+HUB_APP+"/backup/ultimo");if(!r||!r.dati)return false; /* file in elenco ma senza dati: controllo non riuscito */
   if(+r.dati.appVer>APP_VER){if(!OLD_APP){OLD_APP=+r.dati.appVer;status("err","App da aggiornare: ricarica la pagina");render();}return false;}
   let H;try{H=load(fromAnyBackup(r));}catch(e){return false;}
   const hHub=await sha(canon(H)),hLoc=await sha(canon(S));
@@ -1438,24 +1442,44 @@ async function hubPull0(){
   const quando=(m=>m?`${m[3]}/${m[2]} alle ${m[4]}:${m[5]}`:"?")(/(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})/.exec(r.file||""));
   const qui=lsGet(LS_AGG),voci=x=>`${x.registro.length} movimenti, ${x.scadenzario.length} scadenze, ${x.ricorrenti.length} spese ricorrenti`;
   if(pulito||confirm(`I dati su questo dispositivo sono diversi dall'ultimo backup sul PC (salvato da un altro dispositivo).\n\nPC: salvato il ${quando} · ${voci(H)}\nQuesto dispositivo: modificato ${qui?fmtWhen(Date.parse(qui)):"—"} · ${voci(S)}\n\nOK = usa la versione del PC (scegli questo se qui non hai fatto modifiche)\nAnnulla = tieni i dati di questo dispositivo: diventano il nuovo backup sul PC`)){
-   S=H;lsSet(LS_KEY,JSON.stringify(S));lsSet(LS_AGG,new Date().toISOString());
+   S=H;BAD_LOCAL=false;lsSet(LS_KEY,JSON.stringify(S));lsSet(LS_AGG,new Date().toISOString());
    setHubState({base:r.file,syncHash:await sha(canon(S)),lastHash:""});status("ok","Aggiornato con i dati salvati da un altro dispositivo");
    afterExternalChange();}
   else setHubState({base:r.file});
   return true;}
  catch(e){/* PC non raggiungibile: si riprova alla prossima occasione (e intanto NON si manda nulla) */return false;}
  finally{hubPullBusy=false;}}
+/* v71: il blocco «occupato» parte subito (prima scattava dopo due attese: un invio manuale e uno automatico potevano
+   partire insieme); una richiesta arrivata nel frattempo non si perde, si riprogramma alla fine. */
+let hubAgain=false;
 async function hubSync(force){
- if(hubBusy||!hubUrl()||!hasRealData(S)||OLD_APP)return;
- const okPull=await hubPull();if(OLD_APP)return;
- if(!okPull){setHubState({lastErr:"controllo del PC non riuscito: backup rimandato",lastErrAt:Date.now()});linkMsg("hub","Non ho potuto controllare la versione sul PC: backup rimandato (riprovo alla prossima modifica o riapertura).");refreshLinks();return;}
- const body=JSON.stringify(S),h=await sha(body);
- if(!force&&hubState().lastHash===h)return;
- hubBusy=true;linkMsg("hub","Invio del backup al PC…");
- try{const r=await hubFetch("/api/"+HUB_APP+"/backup",{method:"POST",headers:{"Content-Type":"application/json"},body});
-  setHubState({lastOk:Date.now(),lastHash:h,lastErr:"",base:r&&r.file||hubState().base,syncHash:await sha(canon(S))});linkMsg("hub",r&&r.salvato===false?"Il PC ha già questa versione.":"Backup salvato sul PC"+(r&&r.file?" ("+r.file+")":"")+".");}
- catch(e){setHubState({lastErr:e.message,lastErrAt:Date.now()});linkMsg("hub","Backup non riuscito: "+e.message+". Riprovo alla prossima modifica.");}
- finally{hubBusy=false;refreshLinks();}}
+ if(!hubUrl()||!hasRealData(S)||OLD_APP)return;
+ if(hubBusy){hubAgain=true;return;}
+ hubBusy=true;
+ try{
+  const okPull=await hubPull();if(OLD_APP)return;
+  if(!okPull){setHubState({lastErr:"controllo del PC non riuscito: backup rimandato",lastErrAt:Date.now()});linkMsg("hub","Non ho potuto controllare la versione sul PC: backup rimandato (riprovo alla prossima modifica o riapertura).");return;}
+  const body=JSON.stringify(S),h=await sha(body);
+  if(!force&&hubState().lastHash===h)return;
+  /* v72 (scelta di Marco): se sul PC non c'è nessun backup e questo dispositivo non ne ha mai mandato uno, il primo invio
+     automatico chiede conferma (un dispositivo vuoto si riempie dei saldi degli estratti e li manderebbe come primo backup).
+     «Annulla» vale fino alla chiusura dell'app; il pulsante «Backup ora» manda senza chiedere. */
+  if(!force&&HUB_EMPTY&&!hubState().lastOk&&!hubState().base){
+   if(HUB_FIRST_NO)return;
+   if(!confirm(`Sul PC non c'è ancora nessun backup del Gestionale.\n\nQuesto dispositivo ha: ${S.registro.filter(r=>!r.ext).length} entrate inserite a mano, ${S.registro.length} righe di entrate in tutto, ${S.scadenzario.length} scadenze, ${S.ricorrenti.length} spese fisse.\n\nOK = manda questi dati come primo backup\nAnnulla = non mandare (se i tuoi dati sono altrove, ripristinali prima da Collegamenti e backup)`)){
+    HUB_FIRST_NO=true;linkMsg("hub","Primo backup non mandato (hai scelto Annulla). Per mandarlo usa «Backup ora».");return;}}
+  linkMsg("hub","Invio del backup al PC…");
+  try{const r=await hubFetch("/api/"+HUB_APP+"/backup",{method:"POST",headers:{"Content-Type":"application/json"},body});
+   setHubState({lastOk:Date.now(),lastHash:h,lastErr:"",base:r&&r.file||hubState().base,syncHash:await sha(canon(S))});linkMsg("hub",r&&r.salvato===false?"Il PC ha già questa versione.":"Backup salvato sul PC"+(r&&r.file?" ("+r.file+")":"")+".");}
+  catch(e){setHubState({lastErr:e.message,lastErrAt:Date.now()});linkMsg("hub","Backup non riuscito: "+e.message+". Riprovo alla prossima modifica.");}}
+ finally{hubBusy=false;refreshLinks();if(hubAgain){hubAgain=false;scheduleHub();}}}
+/* v71: un solo giro di sincronizzazione (avvio, ritorno in primo piano, ritorno in rete): prima il controllo del PC,
+   poi sondaggi, cedolini, cartellini ed estratti, e solo alla fine il backup, così parte una volta sola con i dati
+   già aggiornati (prima partiva insieme agli altri: due backup a distanza di pochi secondi). */
+let SYNC_P=null;
+function syncAll(){if(SYNC_P)return SYNC_P;
+ SYNC_P=(async()=>{await hubPull();await Promise.allSettled([sondSync(false),cedSync(false),cartSync(false),movSync(false)]);if(dirty)save();await hubSync(false);})()
+  .catch(e=>console.warn("sincronizzazione",e)).finally(()=>{SYNC_P=null;});return SYNC_P;}
 function scheduleHub(){clearTimeout(hubTimer);hubTimer=setTimeout(()=>hubSync(false),8000)}
 
 /* ================= collegamento con l'app Guadagni sondaggi ================= */
@@ -1620,7 +1644,7 @@ view.addEventListener("submit",async e=>{if(e.target.id!=="lk-hub-form")return;e
  if(!v){linkMsg("hub","Backup automatico disattivato.");return;}
  try{const r=await hubFetch("/api/ping");const ok=(r.app||[]).includes(HUB_APP);
   linkMsg("hub","Collegato a "+r.pc+"."+(ok?"":" Attenzione: l'Hub non ha ancora l'app «bilancio» in hub_config.json, quindi non può salvare i backup."));
-  if(ok)hubSync(true);sondSync(false);}
+  if(ok)hubSync(false);sondSync(false);}
  catch(err){linkMsg("hub","Prova non riuscita: "+err.message+".");refreshLinks();}});
 
 /* ================= cedolini (letti in locale dall'Hub) ================= */
@@ -1813,48 +1837,91 @@ const isGuardia=v=>v.categoria==="competenza"&&(v.codice==="20169"||(v.tipo==="v
 const isAggiuntiva=v=>v.categoria==="competenza"&&(v.codice==="28070"||(v.tipo==="prestazioni_aggiuntive"&&/LISTE|AGGIUNT/i.test(v.descrizione)));
 function cartPagamenti(){
  const ced=(S.ced?S.ced.lista:[]).filter(c=>c.controllo.ok),voci=ced.flatMap(c=>c.voci.map(v=>({...v,ced:c.periodo})));
- const ultimaTariffa=f=>{const v=voci.filter(f).filter(v=>num(v.tariffa)).sort((a,b)=>a.ced.localeCompare(b.ced)).pop();return v?v.tariffa:null;};
- const tG=ultimaTariffa(isGuardia),tA=ultimaTariffa(isAggiuntiva),ultimoCed=ced.map(c=>c.periodo).sort().pop()||"";
- const riga=(c,tipo,ore,f,tar)=>{const vv=voci.filter(v=>f(v)&&v.riferimento===c.periodo);
+ /* v73: storico delle tariffe. Per un mese già pagato (o che doveva esserlo) vale la tariffa del cedolino di allora,
+    non quella dell'ultimo: se la tariffa cambia, le stime dei mesi precedenti non si spostano. */
+ const tarV=f=>voci.filter(f).filter(v=>num(v.tariffa)).sort((a,b)=>a.ced.localeCompare(b.ced)),vG=tarV(isGuardia),vA=tarV(isAggiuntiva);
+ const tarAt=(vs,ym)=>{if(!vs.length)return null;const p=vs.filter(v=>v.ced<=ym).pop();return(p||vs[0]).tariffa;};
+ const storico=vs=>vs.reduce((a,v)=>{if(!a.length||Math.abs(a[a.length-1].t-v.tariffa)>0.0001)a.push({da:v.ced,t:v.tariffa});return a;},[]);
+ const tG=vG.length?vG[vG.length-1].tariffa:null,tA=vA.length?vA[vA.length-1].tariffa:null,ultimoCed=ced.map(c=>c.periodo).sort().pop()||"";
+ const riga=(c,tipo,ore,f,vs)=>{const vv=voci.filter(v=>f(v)&&v.riferimento===c.periodo);
   const pag=vv.length?{importo:vv.reduce((a,v)=>a+v.importo,0),ore:vv.every(v=>num(v.quantita)!=null)?vv.reduce((a,v)=>a+v.quantita,0):null,ced:[...new Set(vv.map(v=>v.ced))]}:null;
-  const atteso=ymAdd(c.periodo,2),stima=tar!=null?Math.round(ore*tar*100)/100:null;
+  const atteso=ymAdd(c.periodo,2),tar=tarAt(vs,atteso),stima=tar!=null?Math.round(ore*tar*100)/100:null;
   let stato;if(pag){const d=pag.ore!=null?pag.ore-ore:null;stato=d==null?"pagato":Math.abs(d)<=0.25?"ok":d<0?"meno":"piu";}
   else stato=ultimoCed>=atteso?"manca":"attesa";
-  return{periodo:c.periodo,tipo,ore,stima,pag,atteso,stato};};
+  return{periodo:c.periodo,tipo,ore,tar,stima,pag,atteso,stato};};
  const out=[];(S.cart?S.cart.lista:[]).forEach(c=>{
-  const g=(c.tz.notte.mese+c.tz.fest.mese)/60;if(g>0)out.push(riga(c,"guardia",g,isGuardia,tG));
-  {const ao=aggOre(c);if(ao>0)out.push(Object.assign(riga(c,"aggiuntiva",ao,isAggiuntiva,tA),{cert:(S.aggCert||{})[c.periodo]!=null}));}});
- return{righe:out,tG,tA};}
+  const g=(c.tz.notte.mese+c.tz.fest.mese)/60;if(g>0)out.push(riga(c,"guardia",g,isGuardia,vG));
+  {const ao=aggOre(c);if(ao>0)out.push(Object.assign(riga(c,"aggiuntiva",ao,isAggiuntiva,vA),{cert:(S.aggCert||{})[c.periodo]!=null}));}});
+ return{righe:out,tG,tA,stG:storico(vG),stA:storico(vA),ultimoCed,tarG:ym=>tarAt(vG,ym),tarA:ym=>tarAt(vA,ym)};}
+/* v73: un mese lavorato = una riga (guardia + aggiuntiva), con lordo, netto stimato e stato; in coda i mesi del piano
+   dopo l'ultimo cartellino. È la base di Compensi, della dashboard e della stima del prossimo cedolino. */
+function compMesi(){const P=cartPagamenti(),L=S.cart?S.cart.lista:[],last=L.length?L[L.length-1].periodo:"";
+ const lordoOf=r=>r?(r.pag?r.pag.importo:(r.stima||0)):0,nettoOf=r=>{const v=lordoOf(r);return v?lavNetto(r.tipo,v,r.pag?r.pag.ced[0]:r.atteso)||0:0;};
+ const M=L.map(c=>{const g=P.righe.find(r=>r.periodo===c.periodo&&r.tipo==="guardia")||null,ag=P.righe.find(r=>r.periodo===c.periodo&&r.tipo==="aggiuntiva")||null,rr=[g,ag].filter(Boolean);
+  return{ym:c.periodo,pj:false,c,nN:c.notti.length,nF:c.festive.length,n:c.tz.notte.mese/60,f:c.tz.fest.mese/60,a:aggOre(c),g,ag,lordo:sum(rr.map(lordoOf)),netto:sum(rr.map(nettoOf)),pagato:sum(rr.filter(r=>r.pag).map(r=>r.pag.importo)),
+   st:!rr.length?"":rr.some(r=>["manca","meno","piu"].includes(r.stato))?"verifica":rr.every(r=>r.pag)?"pagato":rr.some(r=>r.pag)?"parte":"attesa",atteso:ymAdd(c.periodo,2)};});
+ const pm=[...new Set(Object.keys(S.turni||{}).map(k=>k.slice(0,7)))].filter(m=>m>last).sort().map(pianoMese).filter(q=>q.lav).map(q=>{const $=pianoSoldi(q);
+  return{ym:q.ym,pj:true,q,$,nN:q.n,nF:q.f,n:q.oreN,f:q.oreF,a:q.a,g:null,ag:null,lordo:$.lordo,netto:$.netto||0,pagato:0,st:"piano",atteso:$.pag};});
+ return{P,mesi:[...M,...pm]};}
+/* v73: stima del netto del cedolino di un mese, con i soli cedolini precedenti: parte fissa (netto dell'ultimo cedolino
+   tolte le voci variabili) + guardie e aggiuntiva di due mesi prima (dal cartellino, o dal piano se il cartellino non c'è).
+   Se il cedolino di quel mese è già arrivato dà anche il netto reale e la differenza. Non comprende tredicesima,
+   conguagli e arretrati. null senza un cedolino precedente. */
+function cedStima(ym){const all=(S.ced?S.ced.lista:[]).filter(c=>c.controllo&&c.controllo.ok).sort((a,b)=>a.periodo.localeCompare(b.periodo));
+ const P=cedParamsOf(all.filter(c=>c.periodo<ym));if(!P.ok||P.netFix==null)return null;
+ const rl=all.filter(c=>c.periodo===ym).pop()||null,src=ymAdd(ym,-2),CM=compMesi(),m=CM.mesi.find(x=>x.ym===src);
+ let gL=0,aL=0,fonte="";
+ /* tariffa nota PRIMA di quel cedolino (non quella che il cedolino stesso riporta) */
+ if(m&&!m.pj){const pr=ymAdd(ym,-1),tg=CM.P.tarG(pr),ta=CM.P.tarA(pr);gL=m.g&&tg!=null?Math.round(m.g.ore*tg*100)/100:0;aL=m.ag&&ta!=null?Math.round(m.ag.ore*ta*100)/100:0;fonte="cartellino";}else if(m&&m.pj){gL=m.$.gL||0;aL=m.$.aL||0;fonte="piano";}
+ const gN=gL*(1-P.cR)*(1-irpefMarg(P.impY[ym.slice(0,4)]||0)),aN=aL*0.85,tot=P.netFix+gN+aN;
+ const rn=rl?(num((rl.intestazione||{}).netto)??num(rl.controllo.netto)):null;
+ return{ym,src,fonte,base:P.cl.periodo,fisso:P.netFix,gL,aL,gN,aN,tot,reale:rn,diff:rn!=null?rn-tot:null};}
+/* v73: «Da controllare» della sezione Lavoro: solo le eccezioni, ognuna con la scheda in cui si sistema. */
+function lavAvvisi(){const A=[],c=S.cart,L=c?c.lista:[],low=s=>s.toLowerCase(),tl={guardia:"Guardia",aggiuntiva:"Aggiuntiva"},add=(lv,t,tab,o)=>A.push(Object.assign({lv,t,tab},o||{}));
+ if(c&&(c.errori.length||L.some(x=>!x.ok))){const k=c.errori.length+L.filter(x=>!x.ok).length;add("warn",`<b>${k===1?"Un cartellino":k+" cartellini"}</b> da controllare o non leggibil${k===1?"e":"i"}.`,"presenze");}
+ const P=cartPagamenti();
+ P.righe.forEach(r=>{const chi=`<b>${tl[r.tipo]} di ${low(MESE_L(r.periodo))}</b>`;
+  if(r.stato==="manca")add("warn",`${chi}: non c'è nel cedolino di ${low(MESE_L(r.atteso))} (${hmF(r.ore)} h dal cartellino).`,"lv-pag");
+  else if(r.stato==="meno"||r.stato==="piu")add("warn",`${chi}: pagate ${fN.format(r.pag.ore)} ore, dal cartellino ne risultano ${fN.format(Math.round(r.ore*100)/100)}.`,"lv-pag");
+  else if(r.stato==="attesa"&&r.tipo==="aggiuntiva"&&!r.cert)add("info",`${chi}: ${hmF(r.ore)} h timbrate, ore certificate non ancora inserite.`,"lv-pag");});
+ if(L.length){const last=L[L.length-1],prev=ymAdd(TODAY.slice(0,7),-1);
+  if(last.periodo<prev&&+TODAY.slice(8)>=10){const mm=[];for(let m=ymAdd(last.periodo,1);m<=prev&&mm.length<24;m=ymAdd(m,1))mm.push(m);
+   add("info",mm.length===1?`<b>Manca il cartellino di ${low(MESE_L(mm[0]))}</b>.`:`<b>Mancano ${mm.length} cartellini</b> (da ${low(MESE_L(mm[0]))} a ${low(MESE_L(mm[mm.length-1]))}).`,"presenze");}
+  /* riposi e settimane: solo gli ultimi due mesi di cartellino (il passato più lontano non si può più sistemare) */
+  const da=ymAdd(last.periodo,-1)+"-01",OD=oraDati(),rp=OD.rip.filter(r=>isoD(new Date(r.inizio))>=da),sp=OD.sopra.filter(w=>w.a>=da);
+  if(rp.length)add("warn",rp.length===1?`<b>Riposo di ${hm(rp[0].min)} h</b> tra due turni (${ddIt(isoD(new Date(rp[0].inizio)))}), sotto le 11 ore.`:`<b>${rp.length} riposi sotto 11 ore</b> negli ultimi due mesi di cartellino.`,"lv-ora");
+  if(sp.length)add("warn",sp.length===1?`<b>Settimana oltre 48 ore</b> (${ddIt(sp[0].da)}–${ddIt(sp[0].a)}: ${hm(sp[0].min)} h).`:`<b>${sp.length} settimane oltre 48 ore</b> negli ultimi due mesi di cartellino.`,"lv-ora");
+  /* piano diverso dal cartellino (ultimo mese letto, se il piano di quel mese esiste) */
+  if(Object.keys(S.turni||{}).some(k=>k.startsWith(last.periodo))){const p=pianoMese(last.periodo),d=[];
+   if(p.n!==last.notti.length)d.push(`notti ${p.n} → ${last.notti.length}`);if(p.f!==last.festive.length)d.push(`festive ${p.f} → ${last.festive.length}`);if(p.fe.length!==last.ferieGiorni.length)d.push(`ferie ${p.fe.length} → ${last.ferieGiorni.length}`);
+   if(d.length)add("info",`<b>Piano e cartellino di ${low(MESE_L(last.periodo))} diversi</b>: ${d.join(", ")} (piano → cartellino).`,"turni",{tum:last.periodo});}}
+ if(P.ultimoCed){const s=cedStima(P.ultimoCed);if(s&&s.diff!=null&&Math.abs(s.diff)>Math.max(50,s.tot*0.03))add("info",`<b>Cedolino di ${low(MESE_L(s.ym))}</b>: netto ${fmt(s.reale)}, ${fmt(Math.abs(s.diff))} ${s.diff>0?"in più":"in meno"} della stima.`,"lv-pag");}
+ return A.sort((a,b)=>(a.lv==="warn"?0:1)-(b.lv==="warn"?0:1));}
+function lavAvvisiBox(){const A=lavAvvisi();
+ if(!A.length)return `<p class="lv-ok"><span aria-hidden="true">✓</span> Niente da controllare: pagamenti, riposi e cartellini sono in ordine.</p>`;
+ return `<div class="box lv-av" id="lv-av"><h3>Da controllare <small>${A.length}</small></h3><ul class="lv-avl">${A.map(a=>`<li class="lv-av-${a.lv}"><a href="#${a.tab}" data-act="go" data-tab="${a.tab}"${a.tum?` data-tum="${a.tum}"`:""}><span>${a.t}</span><i aria-hidden="true">›</i></a></li>`).join("")}</ul></div>`;}
 /* ore di recupero usate nel mese: residuo prec. + saldo − residuo (null se manca il mese prima) */
 function cartUsate(L,y){const i=L.indexOf(y);if(y.recupero==null||y.fatto==null||y.dovuto==null)return null;
  const pr=i>0&&L[i-1].periodo===ymAdd(y.periodo,-1)?L[i-1]:null,base=pr?pr.recupero:(i===0&&y.recupero===y.fatto-y.dovuto?0:null);
  if(base==null)return null;return base+(y.fatto-y.dovuto)-y.recupero;}
 const STATO_L={ok:['ok',"pagato"],pagato:['ok',"pagato"],meno:['',"pagate meno ore"],piu:['',"pagate più ore"],manca:['',"non trovato"],attesa:['',"in arrivo"]};
 let CART_SEL=null;
-function lavPage(mode){const c=S.cart,L=c?c.lista:[];
- const head=`<div class="sheet-h"><h2>${mode==="pag"?"Guardie e aggiuntiva":"Presenze e ferie"}</h2><p>${mode==="pag"?"Guardie e attività aggiuntiva dai cartellini, confrontate con quanto pagato nei cedolini. Dati":"Ore, recupero e ferie"} dai cartellini presenze nella cartella OneDrive «Assistente Finanziario/Cartellini». La lettura avviene sul PC di casa (Hub); qui arrivano solo orari, causali e totali, senza dati anagrafici.</p></div>
- <div class="actions"><button class="btn" data-act="x-cart">Aggiorna ora</button>${mode==="pag"?'<a class="btn ghost" href="#cedolini">Cedolini</a>':'<a class="btn ghost" href="#lv-pag">Guardie e aggiuntiva</a>'}<a class="btn ghost" href="#turni">Turni</a><a class="btn ghost" href="#lv-ora">Orario e riposi</a></div>
+function lavPage(){const c=S.cart,L=c?c.lista:[];
+ const head=`<div class="sheet-h"><h2>Recupero e ferie</h2><p>I saldi dai cartellini presenze: ore fatte e dovute, recupero ore e ferie. I cartellini si leggono sul PC di casa (Hub); qui arrivano solo orari, causali e totali, senza dati anagrafici.</p></div>
+ <div class="actions"><button class="btn" data-act="x-cart">Aggiorna ora</button><a class="btn ghost" href="#turni">Calendario</a><a class="btn ghost" href="#lv-pag">Compensi</a><a class="btn ghost" href="#lv-ora">Orario e riposi</a></div>
  <p class="note" id="lk-cart-msg" ${linkMsgs.cart?"":"hidden"}>${linkMsgs.cart}</p>`;
  const errs=c&&(c.errori.length||L.some(x=>!x.ok))?`<div class="box c-tax"><h3>Da controllare</h3>${L.filter(x=>!x.ok).map(x=>`<p class="note"><b>${esc(x.file)}</b> (${MESE_L(x.periodo)}): le somme dei giorni non tornano con i totali stampati. I numeri di questo mese vanno verificati sul PDF.</p>`).join("")}
   ${c.errori.map(e=>`<p class="note"><b>${esc(e.file)}</b>: non leggibile (${esc(e.errore)}).</p>`).join("")}</div>`:"";
  if(!L.length)return `<section class="sheet">${head}<div class="banner">Nessun cartellino ancora. ${hubUrl()?"Salva i PDF nella cartella Cartellini (anche in una sottocartella per anno) e premi «Aggiorna ora»: il PC li legge entro un minuto.":"Imposta prima l'indirizzo dell'Hub in <a href=\"#collegamenti\">Collegamenti e backup</a>."}</div>${errs}</section>`;
  if(!CART_SEL||!L.some(x=>x.periodo===CART_SEL))CART_SEL=L[L.length-1].periodo;
  const x=L.find(y=>y.periodo===CART_SEL),last=L[L.length-1];
- const P=cartPagamenti(),inArrivo=P.righe.filter(r=>r.stato==="attesa"),daVerif=P.righe.filter(r=>["meno","piu","manca"].includes(r.stato));
- const totArr=inArrivo.reduce((a,r)=>a+(r.stima||0),0),netOf=r=>r.stima!=null?lavNetto(r.tipo,r.stima,r.atteso):null,totArrN=sum(inArrivo.map(r=>netOf(r)||0));
- const pMesi=[...new Set(Object.keys(S.turni||{}).map(k=>k.slice(0,7)))].filter(m=>m>last.periodo).sort().map(pianoMese).filter(q=>q.lav).map(q=>Object.assign(q,{$:pianoSoldi(q)}));
  const fProg=ferieProgr();
  const saldo=x.fatto!=null&&x.dovuto!=null?x.fatto-x.dovuto:null;
  const fer=last.ferie,ferRes=fer.tot!=null?fer.tot:fer.co.residuo+fer.fs.residuo+fer.ap.residuo;
  const anno=last.periodo.slice(0,4),Lanno=L.filter(y=>y.periodo.startsWith(anno));
- const notti=Lanno.reduce((a,y)=>a+y.notti.length,0),fest=Lanno.reduce((a,y)=>a+y.festive.length,0),aggA=Lanno.reduce((a,y)=>a+y.agg,0);
  /* tabella mesi: residuo = residuo del mese prima + saldo del mese − ore recuperate (causale 9018) */
  const rows=L.slice().reverse().map(y=>{const s=y.fatto!=null&&y.dovuto!=null?y.fatto-y.dovuto:null,u=cartUsate(L,y);
   return `<tr class="ced-row ${y.periodo===CART_SEL?"hl":""}" data-act="cart-sel" data-ym="${y.periodo}" tabindex="0"><td>${MESE_L(y.periodo)}</td><td>${hm(y.fatto)}</td><td>${hm(y.dovuto)}</td><td class="${s>0?"pos":s<0?"neg":""}">${hmS(s)}</td><td>${u==null?"—":u?"−"+hm(u)+(y.recGiorni.length?`<br><small class="muted">${y.recGiorni.length} ${y.recGiorni.length===1?"giorno":"giorni"}</small>`:""):"—"}</td><td><b>${hm(y.recupero)}</b></td><td>${y.notti.length}</td><td>${y.festive.length}</td><td>${y.agg?hm(y.agg):"—"}</td><td>${y.ferieGiorni.length||"—"}</td><td>${y.ok?(y.provvisorio?'<span class="chip">provvisorio</span>':'<span class="chip ok">definitivo</span>'):'<span class="chip">da controllare</span>'}</td></tr>`;}).join("");
- /* pagamenti */
- const tipoL={guardia:"Guardia",aggiuntiva:"Aggiuntiva"};
- const pRows=P.righe.slice().reverse().map(r=>{const [cls,lab]=STATO_L[r.stato];
-  return `<tr><td>${MESE_L(r.periodo)}</td><td>${tipoL[r.tipo]}</td><td>${hm(Math.round(r.ore*60))}${r.cert?'<br><small class="muted">certificate</small>':""}</td><td>${r.stima!=null?fmt(r.stima)+(r.stato==="attesa"&&netOf(r)!=null?`<br><small class="muted">netto ≈ ${fmt(netOf(r))}</small>`:""):"—"}</td><td>${r.pag?fmt(r.pag.importo)+(r.pag.ore!=null?`<br><small class="muted">${fN.format(r.pag.ore)} h · cedolino di ${r.pag.ced.map(MESE_L).join(", ").toLowerCase()}</small>`:""):`<small class="muted">atteso con il cedolino di ${MESE_L(r.atteso).toLowerCase()}</small>`}</td><td><span class="chip ${cls}">${lab}</span></td></tr>`;}).join("");
  /* giorni del mese selezionato */
  const cl=(cod)=>x.causali[cod]||cod;
  const days=x.giorni.map(g=>{const tags=[];
@@ -1864,38 +1931,87 @@ function lavPage(mode){const c=S.cart,L=c?c.lista:[];
   const tt=g.t.map(([e,u,k])=>`<span class="${k==="a"?"lv-ta":""}">${e||"?"}–${u||"?"}</span>`).join(" ");
   const we=g.dow==="sab"||g.dow==="dom";
   return `<tr class="${we?"lv-we":""}"><td>${g.g} <small class="muted">${g.dow}</small></td><td class="lv-t">${tt||'<span class="muted">—</span>'}</td><td>${tags.join(" ")}</td><td>${g.tc!=null?hm(g.tc):""}</td><td class="${g.ec>0?"pos":g.ec<0?"neg":""}">${g.ec!=null?hmS(g.ec):""}</td></tr>`;}).join("");
- return mode==="pag"?`<section class="sheet">${head}${errs}
+ return `<section class="sheet">${head}${errs}
  <div class="hero">
-  <div class="tile t-tax"><span class="l">In arrivo nei prossimi cedolini</span><span class="v">${fmt(totArr)}</span><span class="s">lordo stimato: ${inArrivo.length?inArrivo.map(r=>tipoL[r.tipo].toLowerCase()+" "+MESE_L(r.periodo).slice(0,3).toLowerCase()).join(", "):"niente in sospeso"}</span></div>
-  ${inArrivo.length?`<div class="tile t-liq"><span class="l">Netto stimato in arrivo</span><span class="v">${fmt(totArrN)}</span><span class="s">guardie − contributi e IRPEF · aggiuntiva − 15%</span></div>`:""}
-  ${pMesi.length?`<div class="tile"><span class="l">Dal piano turni</span><span class="v">${fmt(sum(pMesi.map(q=>q.$.netto||0)))}</span><span class="s">netto stimato, ${pMesi.map(q=>MESE_L(q.ym).slice(0,3).toLowerCase()).join(", ")} (cartellino non ancora letto) · <a href="#turni">Turni</a></span></div>`:""}
- </div>
- ${daVerif.length?`<div class="box c-tax"><h3>Pagamenti da verificare</h3>${daVerif.map(r=>`<p class="note"><b>${tipoL[r.tipo]} di ${MESE_L(r.periodo).toLowerCase()}</b>: ${r.stato==="manca"?`nel cedolino di ${MESE_L(r.atteso).toLowerCase()} non c'è (${hm(Math.round(r.ore*60))} ore dal cartellino).`:`pagate ${fN.format(r.pag.ore)} ore, dal cartellino ne risultano ${fN.format(oreDec(Math.round(r.ore*60)))}.`}</p>`).join("")}</div>`:""}
-  <div class="box"><h3>Guardie e aggiuntiva · ${anno}</h3><dl class="kv">
-   ${kv("Notti di guardia",String(notti))}${kv("Guardie festive diurne",String(fest))}${kv("Ore di attività aggiuntiva",hm(aggA))}
-   ${kv("Tariffa guardia (ultimo cedolino)",P.tG!=null?fmt(P.tG)+"/h":"—")}${kv("Tariffa aggiuntiva (ultimo cedolino)",P.tA!=null?fmt(P.tA)+"/h":"—")}</dl>
-   <p class="note">Guardie e aggiuntiva di un mese si pagano di norma con il cedolino di due mesi dopo. Ore di guardia = ore gettone notturne + festive del cartellino. Le ore di aggiuntiva pagate sono quelle certificate nel report della U.O.C. Libera Professione, che può arrotondare rispetto alle timbrature. Netto stimato: guardie meno contributi (aliquota dall'ultimo cedolino) e IRPEF allo scaglione dell'imponibile dell'anno, senza detrazioni; aggiuntiva meno l'imposta sostitutiva del 15%.</p></div>
- <div class="box"><h3>Pagamenti di guardie e aggiuntiva</h3><div class="tbl-wrap flat"><table><thead><tr><th>Mese lavorato</th><th>Voce</th><th>Ore</th><th>Atteso (lordo)</th><th>Pagato</th><th></th></tr></thead><tbody>${pRows||'<tr><td colspan="6" class="muted">Nessuna guardia o attività aggiuntiva nei cartellini letti.</td></tr>'}</tbody></table></div>
-  <p class="note">Atteso = ore × tariffa dell'ultimo cedolino (per l'aggiuntiva le ore certificate, se le hai scritte sotto). «In arrivo» finché non c'è il cedolino di due mesi dopo; poi il confronto è con le ore pagate (scarto fino a 15 minuti considerato arrotondamento).</p></div>
- ${annoBox(anno)}
- ${aggCertBox(L)}
-</section>`:`<section class="sheet">${head}${errs}
- <div class="hero">
-  <div class="tile"><span class="l">Ore · ${MESE_L(x.periodo)}</span><span class="v">${hm(x.fatto)}</span><span class="s">dovute ${hm(x.dovuto)} · saldo ${hmS(saldo)}${x.agg?` · + ${hm(x.agg)} di aggiuntiva (extra)`:""}</span></div>
   <div class="tile"><span class="l">Recupero ore residuo</span><span class="v">${hm(x.recupero)}</span><span class="s">${(()=>{const i=L.indexOf(x),pr=i>0&&L[i-1].periodo===ymAdd(x.periodo,-1)?L[i-1]:null,u=cartUsate(L,x);return pr&&u!=null?`${hm(pr.recupero)} di ${MESE_L(pr.periodo).toLowerCase().split(" ")[0]} ${hmS(saldo)} saldo${u?" − "+hm(u)+" recuperate":""}`:"a fine "+MESE_L(x.periodo).toLowerCase();})()}</span></div>
   <div class="tile t-liq"><span class="l">Ferie residue</span><span class="v">${nGg(ferRes)}</span><span class="s">congedo ${fN.format(fer.co.residuo)} · festività soppresse ${fN.format(fer.fs.residuo)}${fer.ap.residuo?" · anni prec. "+fN.format(fer.ap.residuo):""} (a ${MESE_L(last.periodo).toLowerCase()})</span></div>
+  <div class="tile"><span class="l">Ore · ${MESE_L(x.periodo)}</span><span class="v">${hm(x.fatto)}</span><span class="s">dovute ${hm(x.dovuto)} · saldo ${hmS(saldo)}${x.agg?` · + ${hm(x.agg)} di aggiuntiva (extra)`:""}</span></div>
  </div>
   <div class="box"><h3>Ferie ${anno}</h3><dl class="kv">
    ${kv("Congedo ordinario spettante",nGg(fer.co.spettanti))}${kv("Goduti",nGg(fer.co.fruiti))}${kv("Festività soppresse residue",nGg(fer.fs.residuo))}${fer.ap.residuo?kv("Residuo anni precedenti",nGg(fer.ap.residuo)):""}${kv("Residue totali",nGg(ferRes))}${fProg.length?kv(`Programmate nel piano <small>dopo ${MESE_L(last.periodo).toLowerCase()}</small>`,nGg(fProg.length))+kv("Residue dopo il piano",`<b>${nGg(ferRes-fProg.length)}</b>`,"strong"):""}</dl>
    <p class="note">${Lanno.filter(y=>y.ferieGiorni.length).map(y=>MESE_L(y.periodo)+": "+y.ferieGiorni.join(", ")).join(" · ")||"Nessun giorno di ferie nei cartellini letti."}</p></div>
  <div class="box"><h3>Mesi</h3><div class="tbl-wrap flat"><table><thead><tr><th>Mese</th><th>Fatte</th><th>Dovute</th><th>Saldo mese</th><th>Recuperate</th><th>Residuo</th><th>Notti</th><th>Festive</th><th>Aggiuntiva</th><th>Ferie</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
-  <p class="note">«Fatte» sono le ore d'orario del cartellino: l'attività aggiuntiva è sempre extra, non entra nelle ore dovute né nel saldo (è nella sua colonna). Il residuo di recupero ore si muove così: residuo del mese prima + saldo del mese − ore recuperate con riposo (causale 9018, «recupero ore dirigenza»). Il saldo del mese, quindi, non coincide col residuo nei mesi in cui hai preso giorni di recupero. I giorni di riposo compensativo dopo una guardia festiva (9013) sono già nel saldo, come le ore mancanti il giorno prima di una notte. Tocca un mese per vederne i giorni. I cartellini «provvisori» vengono ricalcolati dall'Azienda: ristampali e sostituisci il PDF per avere i numeri aggiornati.</p></div>
- <div class="box" id="lv-giorni"><h3>Giorni di ${MESE_L(x.periodo).toLowerCase()}${x.calcolo?` <small class="muted">· calcolo del ${dIt(x.calcolo.slice(0,10))}</small>`:""}</h3>${cartCal(x)}
-  <details class="more lv-dt"><summary>Timbrature giorno per giorno</summary><div class="tbl-wrap flat"><table class="lv-days"><thead><tr><th>Giorno</th><th>Timbrature</th><th>Causali</th><th>Ore</th><th>Ecc./car.</th></tr></thead><tbody>${days}</tbody></table></div></details>
-  <p class="note">N notte (sul giorno in cui inizia), F guardia festiva, A aggiuntiva, Fe ferie, R recupero; in basso le ore del giorno. ${Object.keys(S.turni||{}).some(k=>k.startsWith(x.periodo))?"Bordo tratteggiato = diverso dal piano turni. ":""}<span class="lv-ta">In corsivo</span> le timbrature di attività aggiuntiva. Le notti iniziano alle 20 e finiscono il mattino dopo: le ore compaiono sul giorno di uscita.</p></div>
+  <details class="more"><summary>Come si legge</summary><p class="note">«Fatte» sono le ore d'orario del cartellino: l'attività aggiuntiva è sempre extra, non entra nelle ore dovute né nel saldo (è nella sua colonna). Il residuo di recupero ore si muove così: residuo del mese prima + saldo del mese − ore recuperate con riposo (causale 9018, «recupero ore dirigenza»). Il saldo del mese, quindi, non coincide col residuo nei mesi in cui hai preso giorni di recupero. I giorni di riposo compensativo dopo una guardia festiva (9013) sono già nel saldo, come le ore mancanti il giorno prima di una notte. Tocca un mese per vederne i giorni. I cartellini «provvisori» vengono ricalcolati dall'Azienda: ristampali e sostituisci il PDF per avere i numeri aggiornati.</p></details></div>
+ <div class="box" id="lv-giorni"><h3>Giorni di ${MESE_L(x.periodo).toLowerCase()}${x.calcolo?` <small class="muted">· calcolo del ${dIt(x.calcolo.slice(0,10))}</small>`:""}</h3>
+  <div class="actions"><a class="btn ghost" href="#turni" data-act="go" data-tab="turni" data-tum="${x.periodo}">Apri ${MESE_L(x.periodo).toLowerCase()} nel calendario</a></div>
+  <details class="more lv-dt"><summary>Timbrature giorno per giorno</summary><div class="tbl-wrap flat"><table class="lv-days"><thead><tr><th>Giorno</th><th>Timbrature</th><th>Causali</th><th>Ore</th><th>Ecc./car.</th></tr></thead><tbody>${days}</tbody></table></div>
+  <p class="note"><span class="lv-ta">In corsivo</span> le timbrature di attività aggiuntiva. Le notti iniziano alle 20 e finiscono il mattino dopo: le ore compaiono sul giorno di uscita.</p></details></div>
 </section>`;}
-V.presenze=()=>lavPage("presenze");
-V["lv-pag"]=()=>lavPage("pag");
+/* ================= v73: Compensi (ex «Guardie e aggiuntiva»): una riga per mese lavorato ================= */
+let CP_Y=null;
+const CP_ST={pagato:["ok","pagato"],parte:["","pagato in parte"],attesa:["","in arrivo"],verifica:["cp-w","da verificare"],piano:["","dal piano"]};
+function annoChart(R2,Y){if(!R2.length)return "";const top=Math.max(12,...R2.map(m=>m.n+m.f+m.a));
+ const W=Math.max(300,R2.length*46+40),H=150,T=8,B=22,ph=H-T-B,yy=v=>T+ph-v/top*ph,slot=(W-36)/R2.length,bw=Math.min(26,slot-10);
+ let bars="";R2.forEach((m,i)=>{const cx=36+slot*i+slot/2;let acc=0;[["n","var(--inv)"],["f","var(--tax)"],["a","var(--ent-t)"]].forEach(([k,c])=>{const v=m[k];if(!(v>0))return;
+  bars+=`<rect x="${(cx-bw/2).toFixed(1)}" y="${yy(acc+v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(ph*v/top).toFixed(1)}" style="fill:${c}" ${m.pj?'class="a-pj"':""}><title>${MESE_L(m.ym)}${m.pj?" (piano)":""}: ${k==="n"?"notti":k==="f"?"festive":"aggiuntiva"} ${hmF(v)} h</title></rect>`;acc+=v;});
+  bars+=`<text x="${cx}" y="${H-6}" text-anchor="middle">${MESI[+m.ym.slice(5)-1].slice(0,3).toLowerCase()}</text>`;});
+ const g=[0,Math.round(top/2),top].map(v=>`<line x1="36" x2="${W-2}" y1="${yy(v)}" y2="${yy(v)}" style="stroke:var(--line)" stroke-dasharray="3 4"/><text x="31" y="${yy(v)+4}" text-anchor="end">${v}</text>`).join("");
+ return `<div class="tbl-wrap flat o-wrap"><svg class="o-ch" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Ore di guardia e aggiuntiva mese per mese ${Y}">${g}${bars}</svg></div>
+  <ul class="pleg o-leg"><li><i style="background:var(--inv)"></i><span>Guardie notturne</span></li><li><i style="background:var(--tax)"></i><span>Guardie festive</span></li><li><i style="background:var(--ent-t)"></i><span>Aggiuntiva</span></li>${R2.some(m=>m.pj)?`<li><i class="a-pjl"></i><span>Dal piano</span></li>`:""}</ul>`;}
+function compensiPage(){const c=S.cart,L=c?c.lista:[],low=s=>s.toLowerCase();
+ const head=`<div class="sheet-h"><h2>Compensi</h2><p>Guardie e attività aggiuntiva mese per mese: ore dal cartellino, quanto valgono e se sono state pagate nel cedolino.</p></div>
+ <div class="actions"><button class="btn" data-act="x-cart">Aggiorna ora</button><a class="btn ghost" href="#turni">Calendario</a><a class="btn ghost" href="#cedolini">Cedolini</a></div>
+ <p class="note" id="lk-cart-msg" ${linkMsgs.cart?"":"hidden"}>${linkMsgs.cart}</p>`;
+ const CM=compMesi(),P=CM.P,M=CM.mesi;
+ if(!M.length)return `<section class="sheet">${head}<div class="banner">Nessuna guardia o attività aggiuntiva ancora. ${L.length?"Segna i turni nel <a href=\"#turni\">Calendario</a> per avere una stima prima del cartellino.":hubUrl()?"Salva i PDF nella cartella Cartellini e premi «Aggiorna ora», oppure segna i turni nel <a href=\"#turni\">Calendario</a>.":"Imposta prima l'indirizzo dell'Hub in <a href=\"#collegamenti\">Collegamenti e backup</a>."}</div></section>`;
+ const anni=[...new Set(M.map(m=>m.ym.slice(0,4)))].sort();if(!CP_Y||!anni.includes(CP_Y))CP_Y=anni[anni.length-1];
+ const tipoL={guardia:"Guardia",aggiuntiva:"Aggiuntiva"},arr=P.righe.filter(r=>r.stato==="attesa"),daVerif=P.righe.filter(r=>["meno","piu","manca"].includes(r.stato));
+ const netOf=r=>r.stima!=null?lavNetto(r.tipo,r.stima,r.atteso)||0:0,arrN=sum(arr.map(netOf)),arrL=sum(arr.map(r=>r.stima||0)),pj=M.filter(m=>m.pj);
+ const next=P.ultimoCed?ymAdd(P.ultimoCed,1):"",sN=next?cedStima(next):null,sU=P.ultimoCed?cedStima(P.ultimoCed):null;
+ const parti=s=>`fisso ${fmt(s.fisso)}${s.gN>0?" + guardie "+fmt(s.gN):""}${s.aN>0?" + aggiuntiva "+fmt(s.aN):""}`;
+ /* una scheda per mese lavorato */
+ const cert=m=>{const v=(S.aggCert||{})[m.ym];return `<label class="cp-cert">certificate <input class="in ac-in" data-ym="${m.ym}" inputmode="decimal" value="${v!=null?fN.format(v):""}" placeholder="ore" aria-label="Ore di aggiuntiva certificate di ${low(MESE_L(m.ym))}" ${READONLY?"disabled":""}></label>`;};
+ const voce=(r,lab,extra)=>{const [cls,l]=STATO_L[r.stato];
+  return `<div class="cp-v"><div class="cp-vl"><b>${lab}</b><span>${hmF(r.ore)} h${r.tar!=null?" × "+fmt(r.tar):""}</span>${extra||""}</div><div class="cp-vv"><b>${r.pag?fmt(r.pag.importo):r.stima!=null?"≈ "+fmt(r.stima):"—"}</b><span class="chip ${cls}">${l}</span><small>${r.pag?`${r.pag.ore!=null?fN.format(r.pag.ore)+" h · ":""}cedolino di ${low(r.pag.ced.map(MESE_L).join(", "))}`:`${r.stato==="manca"?"doveva essere nel":"atteso con il"} cedolino di ${low(MESE_L(r.atteso))}`}</small></div></div>`;};
+ const scheda=m=>{const [cls,l]=CP_ST[m.st]||["",""];let rr="";
+  if(m.pj){if(m.q.oreG>0)rr+=`<div class="cp-v"><div class="cp-vl"><b>Guardie</b><span>${hmF(m.q.oreG)} h${m.$.tG!=null?" × "+fmt(m.$.tG):""}</span></div><div class="cp-vv"><b>${m.$.gL!=null?"≈ "+fmt(m.$.gL):"—"}</b></div></div>`;
+   if(m.q.a>0)rr+=`<div class="cp-v"><div class="cp-vl"><b>Aggiuntiva</b><span>${hmF(m.q.a)} h${m.$.tA!=null?" × "+fmt(m.$.tA):""}</span></div><div class="cp-vv"><b>${m.$.aL!=null?"≈ "+fmt(m.$.aL):"—"}</b></div></div>`;
+   rr+=`<p class="cp-n">Dal piano dei turni (cartellino non ancora letto) · atteso con il cedolino di ${low(MESE_L(m.atteso))}</p>`;}
+  else{if(m.g)rr+=voce(m.g,"Guardia");
+   if(m.ag)rr+=voce(m.ag,"Aggiuntiva",`<small>timbrate ${hm(m.c.agg)}</small>${cert(m)}`);
+   else if(m.c.agg>0||(S.aggCert||{})[m.ym]!=null)rr+=`<div class="cp-v"><div class="cp-vl"><b>Aggiuntiva</b><small>timbrate ${hm(m.c.agg)}</small>${cert(m)}</div><div class="cp-vv"><b>—</b></div></div>`;
+   if(!rr)rr=`<p class="cp-n">Nessuna guardia o attività aggiuntiva.</p>`;}
+  return `<div class="cp-m${m.pj?" cp-pj":""}" data-ym="${m.ym}"><div class="cp-h"><div><b>${MESE_L(m.ym)}</b><small>${m.nN} ${m.nN===1?"notte":"notti"} · ${m.nF} ${m.nF===1?"festiva":"festive"}${m.a>0?" · "+hmF(m.a)+" h agg.":""}</small></div>
+   <div class="cp-tot">${m.lordo?`<b>${fmt(m.lordo)}</b><small>netto ≈ ${fmt(m.netto)}</small>`:""}${l?`<span class="chip ${cls}">${l}</span>`:""}</div></div>${rr}</div>`;};
+ const MY=M.filter(m=>m.ym.startsWith(CP_Y)),schede=MY.slice().reverse().map(scheda).join("");
+ /* riepilogo dell'anno e anno per anno */
+ const tot=A=>({nN:sum(A.map(m=>m.nN)),nF:sum(A.map(m=>m.nF)),g:sum(A.map(m=>m.n+m.f)),a:sum(A.map(m=>m.a)),l:sum(A.map(m=>m.lordo)),n:sum(A.map(m=>m.netto)),p:sum(A.map(m=>m.pagato))});
+ const T=tot(MY),nG=P.tG!=null?lavNetto("guardia",P.tG,TODAY.slice(0,7)):null,nA=P.tA!=null?P.tA*0.85:null;
+ const stor=(st,lab)=>st.length>1?kv(`Storico tariffa ${lab}`,st.map(x=>`${fmt(x.t)}/h <small class="muted">dal cedolino di ${low(MESE_L(x.da))}</small>`).join("<br>")):"";
+ const perAnno=anni.length>1?`<div class="tbl-wrap flat"><table class="a-t"><thead><tr><th>Anno</th><th>Notti</th><th>Festive</th><th>Agg.</th><th>Lordo</th><th>Netto ≈</th></tr></thead><tbody>${anni.slice().reverse().map(y=>{const t=tot(M.filter(m=>m.ym.startsWith(y)));return `<tr><td>${y}</td><td>${t.nN}</td><td>${t.nF}</td><td>${hmF(t.a)}</td><td>${fmt(t.l)}</td><td>${fmt(t.n)}</td></tr>`;}).join("")}</tbody></table></div>`:"";
+ return `<section class="sheet">${head}
+ <div class="hero">
+  ${sN?`<div class="tile t-liq" id="cp-next"><span class="l">Prossimo cedolino · ${low(MESE_L(next))}</span><span class="v">≈ ${fmt(sN.tot)}</span><span class="s">${parti(sN)}${sN.fonte?` · guardie e aggiuntiva di ${low(MESE_L(sN.src))}${sN.fonte==="piano"?" (dal piano)":""}`:""}</span></div>`:""}
+  <div class="tile t-tax"><span class="l">Netto stimato in arrivo</span><span class="v">${arr.length?fmt(arrN):"—"}</span><span class="s">${arr.length?`guardie e aggiuntiva non ancora pagate · lordo ${fmt(arrL)} · ${[...new Set(arr.map(r=>low(MESE_L(r.periodo)).slice(0,3)))].join(", ")}`:"niente in sospeso"}</span></div>
+  ${pj.length?`<div class="tile"><span class="l">Dal piano turni</span><span class="v">${fmt(sum(pj.map(m=>m.netto)))}</span><span class="s">netto stimato, ${pj.map(m=>low(MESE_L(m.ym)).slice(0,3)).join(", ")} (cartellino non ancora letto)</span></div>`:""}
+ </div>
+ ${daVerif.length?`<div class="box c-tax"><h3>Pagamenti da verificare</h3>${daVerif.map(r=>`<p class="note"><b>${tipoL[r.tipo]} di ${low(MESE_L(r.periodo))}</b>: ${r.stato==="manca"?`nel cedolino di ${low(MESE_L(r.atteso))} non c'è (${hm(Math.round(r.ore*60))} ore dal cartellino).`:`pagate ${fN.format(r.pag.ore)} ore, dal cartellino ne risultano ${fN.format(oreDec(Math.round(r.ore*60)))}.`}</p>`).join("")}</div>`:""}
+ ${sU&&sU.reale!=null?`<div class="box" id="cp-cfr"><h3>Cedolino di ${low(MESE_L(sU.ym))}: stima e reale</h3><dl class="kv">${kv(`Stima <small>${parti(sU)}</small>`,fmt(sU.tot))}${kv("Netto del cedolino",fmt(sU.reale))}${kv("Differenza",`<b class="${sU.diff>0?"pos":sU.diff<0?"neg":""}">${fmt(sU.diff,"sign")}</b>`,"strong")}</dl>
+  <p class="note">La stima è quella che si poteva fare con il cedolino di ${low(MESE_L(sU.base))}: parte fissa più guardie e aggiuntiva di ${low(MESE_L(sU.src))}. Una differenza può venire da arretrati, conguagli, tredicesima, voci una tantum o da ore pagate in un mese diverso dal solito.</p></div>`:""}
+ <div class="box" id="anno-box"><h3>Mese per mese · ${CP_Y} <small>${hmF(T.g+T.a)} ore · ≈ ${fmt(T.n)} netti</small></h3>
+  ${anni.length>1?`<div class="years" role="group" aria-label="Anno">${anni.map(y=>`<button class="ybtn" data-act="cp-y" data-y="${y}" ${y===CP_Y?'aria-pressed="true"':""}>${y}</button>`).join("")}</div>`:""}
+  ${annoChart(MY,CP_Y)}
+  <div class="cp-l">${schede}</div></div>
+ <div class="box" id="cp-anno"><h3>Riepilogo ${CP_Y}</h3><dl class="kv">
+  ${kv("Notti di guardia",String(T.nN))}${kv("Guardie festive diurne",String(T.nF))}${kv("Ore di guardia",hmF(T.g))}${kv("Ore di attività aggiuntiva",hmF(T.a))}
+  ${kv("Lordo <small>pagato + stimato</small>",fmt(T.l))}${kv("di cui già pagato",fmt(T.p))}${kv("Netto stimato",`<b>${fmt(T.n)}</b>`,"strong")}
+  ${kv("Tariffa guardia <small>ultimo cedolino</small>",P.tG!=null?fmt(P.tG)+"/h"+(nG!=null?` <small class="muted">netto ≈ ${fmt(nG)}</small>`:""):"—")}${kv("Tariffa aggiuntiva <small>ultimo cedolino</small>",P.tA!=null?fmt(P.tA)+"/h"+(nA!=null?` <small class="muted">netto ${fmt(nA)}</small>`:""):"—")}
+  ${stor(P.stG,"guardia")}${stor(P.stA,"aggiuntiva")}</dl>${perAnno}
+  <details class="more"><summary>Come si calcola</summary><p class="note">Guardie e aggiuntiva di un mese si pagano di norma con il cedolino di due mesi dopo. Ore di guardia = ore gettone notturne + festive del cartellino. Lordo = importo pagato nel cedolino se c'è, altrimenti ore × tariffa (quella del cedolino di allora per i mesi passati, l'ultima per quelli in arrivo). Le ore di aggiuntiva pagate sono quelle certificate dalla U.O.C. Libera Professione, che può arrotondare rispetto alle timbrature: scrivile nel campo «certificate» del mese (ore decimali: 8,5 = 8 ore e 30; vuoto = ore timbrate). Confronto con il pagato: scarto fino a 15 minuti considerato arrotondamento. Netto stimato: guardie meno contributi (aliquota dall'ultimo cedolino) e IRPEF allo scaglione dell'imponibile dell'anno, senza detrazioni; aggiuntiva meno l'imposta sostitutiva del 15%. Il prossimo cedolino è stimato come parte fissa dell'ultimo più guardie e aggiuntiva di due mesi prima; non comprende tredicesima, conguagli e arretrati.</p></details></div>
+</section>`;}
+view.addEventListener("click",e=>{const b=e.target.closest("[data-act='cp-y']");if(!b)return;CP_Y=b.dataset.y;render();});
+V.presenze=()=>lavPage();
+V["lv-pag"]=()=>compensiPage();
 /* ================= v58: piano dei turni (ex tracker React) =================
    S.turni {"YYYY-MM-DD": {n:1 guardia notturna (giorno in cui inizia), f:1 guardia festiva diurna, a:ore di aggiuntiva,
    fe:1 ferie, rc:1 recupero ore}}. Serve a stimare ore e compensi PRIMA del cartellino (che arriva a fine mese e viene
@@ -1921,22 +2037,37 @@ function pianoSoldi(p){const CP=cartPagamenti(),pag=ymAdd(p.ym,2);
 function ferieProgr(){const L=S.cart?S.cart.lista:[],last=L.length?L[L.length-1].periodo:"";
  return Object.keys(S.turni||{}).filter(k=>S.turni[k].fe&&k.slice(0,7)>last).sort();}
 const TU_DOW=["L","M","M","G","V","S","D"];
+/* v73: Calendario = piano e cartellino nello stesso mese. Se il cartellino del mese è stato letto i giorni mostrano il
+   timbrato (N/F/A/Fe/R e le ore del giorno); le voci del piano che nel cartellino non ci sono restano tratteggiate e il
+   giorno ha il bordo tratteggiato se piano e cartellino non coincidono. Senza cartellino si vede (e si modifica) il piano. */
+let TU_RNG=false,TU_R0=null,TU_MSG="";
+const tuD=iso=>new Date(+iso.slice(0,4),+iso.slice(5,7)-1,+iso.slice(8,10));
 V.turni=()=>{const H=turniOre();if(!TU_M)TU_M=TODAY.slice(0,7);if(TU_H==null)TU_H=H.hA;
  const ym=TU_M,Y=+ym.slice(0,4),M=+ym.slice(5),dim=new Date(Y,M,0).getDate(),off=(new Date(Y,M-1,1).getDay()+6)%7;
- const p=pianoMese(ym),$=pianoSoldi(p),cart=(S.cart?S.cart.lista:[]).find(c=>c.periodo===ym);
- let cells="";for(let i=0;i<off;i++)cells+=`<span class="tu-c tu-v" aria-hidden="true"></span>`;
- for(let g=1;g<=dim;g++){const d=`${ym}-${p2(g)}`,t=(S.turni||{})[d]||{},fest=festivo(new Date(Y,M-1,g));
-  const tags=TU_K.filter(([k])=>t[k]).map(([k,,c])=>`<i class="tu-t tu-${k}">${TU_S[k]}${k==="a"?" "+hmF(t.a):""}</i>`).join("");
-  const lab=`${g} ${MESI[M-1].toLowerCase()}`+(TU_K.filter(([k])=>t[k]).map(([k,l])=>", "+l.toLowerCase()+(k==="a"?" "+hmF(t.a)+" ore":"")).join(""));
-  cells+=`<button class="tu-c${fest?" tu-fest":""}${d===TODAY?" tu-oggi":""}" data-act="tu-day" data-d="${d}" aria-label="${esc(lab)}" ${READONLY?"disabled":""}><b>${g}</b>${tags}</button>`;}
+ const p=pianoMese(ym),$=pianoSoldi(p),cart=(S.cart?S.cart.lista:[]).find(c=>c.periodo===ym),byG={};if(cart)cart.giorni.forEach(g=>byG[g.g]=g);
+ let cells="",nDiff=0;for(let i=0;i<off;i++)cells+=`<span class="tu-c tu-v" aria-hidden="true"></span>`;
+ for(let g=1;g<=dim;g++){const d=`${ym}-${p2(g)}`,t=(S.turni||{})[d]||{},fest=festivo(new Date(Y,M-1,g));let tags="",diff=false,lab=`${g} ${MESI[M-1].toLowerCase()}`;
+  if(cart){const dg=byG[g]||{},am=cart.aggGiorni.includes(g)?sum((dg.c||[]).filter(z=>z[0]==="000038").map(z=>z[1]||0)):0;
+   const r={n:cart.notti.includes(g),f:cart.festive.includes(g),a:am>0,fe:cart.ferieGiorni.includes(g),rc:cart.recGiorni.includes(g)};
+   TU_K.forEach(([k,l])=>{if(r[k]){tags+=`<i class="tu-t tu-${k}">${TU_S[k]}${k==="a"?" "+hm(am):""}</i>`;lab+=", "+l.toLowerCase();}
+    else if(t[k]){tags+=`<i class="tu-t tu-${k} tu-pl" title="nel piano, non nel cartellino">${TU_S[k]}</i>`;lab+=", "+l.toLowerCase()+" solo nel piano";}});
+   if(dg.tc)tags+=`<small class="tu-o">${hm(dg.tc)}</small>`;
+   diff=p.giorni>0&&((!!t.n!==r.n)||(!!t.f!==r.f)||(!!t.fe!==r.fe));if(diff){nDiff++;lab+=", diverso dal piano";}}
+  else{tags=TU_K.filter(([k])=>t[k]).map(([k])=>`<i class="tu-t tu-${k}">${TU_S[k]}${k==="a"?" "+hmF(t.a):""}</i>`).join("");
+   lab+=TU_K.filter(([k])=>t[k]).map(([k,l])=>", "+l.toLowerCase()+(k==="a"?" "+hmF(t.a)+" ore":"")).join("");}
+  cells+=`<button class="tu-c${fest?" tu-fest":""}${d===TODAY?" tu-oggi":""}${diff?" tu-diff":""}${d===TU_R0?" tu-r0":""}" data-act="tu-day" data-d="${d}" aria-label="${esc(lab)}" ${READONLY?"disabled":""}><b>${g}</b>${tags}</button>`;}
  const tool=TU_K.map(([k,l])=>`<button class="tu-tool tu-${k}${TU_T===k?" on":""}" data-act="tu-tool" data-t="${k}" aria-pressed="${TU_T===k}">${l}</button>`).join("")+`<button class="tu-tool tu-x${TU_T==="x"?" on":""}" data-act="tu-tool" data-t="x" aria-pressed="${TU_T==="x"}">Cancella</button>`;
+ const tool2=`<button class="tu-tool tu-cw${TU_T==="cw"?" on":""}" data-act="tu-tool" data-t="cw" aria-pressed="${TU_T==="cw"}">Copia settimana</button><button class="tu-tool tu-rg${TU_RNG?" on":""}" data-act="tu-rng" aria-pressed="${TU_RNG}" ${TU_T==="cw"?"disabled":""}>Più giorni</button>`;
+ const hint=TU_T==="cw"?"Tocca un giorno: la sua settimana (lunedì–domenica) prende i turni della settimana prima, solo nei giorni ancora vuoti."
+  :TU_RNG?"Tocca il primo e poi l'ultimo giorno: tutti i giorni in mezzo vengono segnati (per ferie e recupero si saltano sabati, domeniche e festivi; aggiungili a mano se servono)."
+  :"Scegli cosa segnare, poi tocca i giorni (un secondo tocco lo toglie). La notte va sul giorno in cui inizia.";
  const nm=v=>fN.format(v);
  const riep=`<dl class="kv">${kv(`Notti di guardia <small>× ${nm(H.hN)} h</small>`,`${p.n} · ${hmF(p.oreN)} h`)}${kv(`Guardie festive diurne <small>× ${nm(H.hF)} h</small>`,`${p.f} · ${hmF(p.oreF)} h`)}${kv("Attività aggiuntiva",hmF(p.a)+" h")}${kv("Ferie",p.fe.length?nGg(p.fe.length):"—")}${kv("Recupero ore",p.rc.length?nGg(p.rc.length):"—")}</dl>`;
  const soldi=p.lav?`<dl class="kv">${$.gL!=null&&p.oreG>0?kv("Guardie <small>lordo "+fmt($.gL)+"</small>",`<span class="nt-ent">${fmt($.gN)}</span>`):""}${$.aL!=null&&p.a>0?kv("Aggiuntiva <small>lordo "+fmt($.aL)+"</small>",`<span class="nt-ent">${fmt($.aN)}</span>`):""}
    ${$.netto!=null?kv(`Netto stimato <small>con il cedolino di ${MESE_L($.pag).toLowerCase()}</small>`,`<b class="nt-ent">${fmt($.netto)}</b>`,"strong"):""}</dl>
    ${$.tG==null||$.tA==null?`<p class="note">Manca la tariffa ${$.tG==null&&$.tA==null?"di guardia e aggiuntiva":$.tG==null?"di guardia":"dell'aggiuntiva"} (si legge da un cedolino che la riporta).</p>`:""}`:`<p class="muted">Nessuna guardia o aggiuntiva nel piano di questo mese.</p>`;
  /* confronto con il cartellino del mese */
- let cmp="";if(cart){const cN=cart.notti.length,cF=cart.festive.length,cA=cart.agg/60,cFe=cart.ferieGiorni;
+ let cmp="";if(cart&&p.giorni){const cN=cart.notti.length,cF=cart.festive.length,cA=cart.agg/60,cFe=cart.ferieGiorni;
   const row=(l,a,b,f)=>{const d=Math.abs(a-b)>0.26;return `<tr><td>${l}</td><td>${f(a)}</td><td>${f(b)}</td><td>${d?`<span class="chip">${b>a?"+":"−"}${f(Math.abs(b-a))}</span>`:'<span class="chip ok">uguale</span>'}</td></tr>`;};
   const soloP=p.fe.filter(g=>!cFe.includes(g)),soloC=cFe.filter(g=>!p.fe.includes(g));
   cmp=`<div class="box"><h3>Piano e cartellino di ${MESE_L(ym).toLowerCase()}${cart.provvisorio?' <small class="muted">cartellino provvisorio</small>':""}</h3>
@@ -1944,32 +2075,66 @@ V.turni=()=>{const H=turniOre();if(!TU_M)TU_M=TODAY.slice(0,7);if(TU_H==null)TU_
    ${row("Notti di guardia",p.n,cN,v=>String(Math.round(v)))}${row("Guardie festive",p.f,cF,v=>String(Math.round(v)))}${row("Ore di aggiuntiva",p.a,cA,v=>hmF(v))}${row("Giorni di ferie",p.fe.length,cFe.length,v=>String(Math.round(v)))}</tbody></table></div>
    ${soloP.length||soloC.length?`<p class="note">${soloP.length?`Ferie nel piano ma non nel cartellino: ${soloP.join(", ")}. `:""}${soloC.length?`Ferie nel cartellino ma non nel piano: ${soloC.join(", ")}.`:""}</p>`:""}
    <p class="note">L'aggiuntiva pagata è quella certificata dalla U.O.C. Libera Professione, che può differire dalle ore timbrate. Le notti si confrontano per numero: nel cartellino le ore di una notte stanno sul giorno di uscita.</p></div>`;}
+ const fut=Object.keys(S.turni||{}).filter(k=>k>=ym+"-01").length;
  return `<section class="sheet">
- <div class="sheet-h"><h2>Turni</h2><p>Il piano del mese: segna guardie, aggiuntiva, ferie e recuperi per avere subito ore e compensi stimati, senza aspettare il cartellino. Quando il cartellino arriva, il piano si confronta con quanto timbrato.</p></div>
+ <div class="sheet-h"><h2>Calendario</h2><p>Un mese alla volta: i turni che hai in programma e, quando il cartellino arriva, quelli timbrati. Dal piano si ricavano subito ore e compensi stimati, senza aspettare il cartellino.</p></div>
  <div class="box tu-box">
-  <div class="tu-nav"><button class="btn ghost sm" data-act="tu-m" data-d="-1" aria-label="Mese prima">‹</button><h3>${MESE_L(ym)}${p.giorni?` <small>${p.giorni} ${p.giorni===1?"giorno segnato":"giorni segnati"}</small>`:""}</h3><button class="btn ghost sm" data-act="tu-m" data-d="1" aria-label="Mese dopo">›</button></div>
-  <div class="tu-tools" role="toolbar" aria-label="Cosa segnare">${tool}<label class="tu-h" ${TU_T==="a"?"":"hidden"}>ore <input class="in" id="tu-h" inputmode="decimal" value="${nm(TU_H)}" aria-label="Ore di aggiuntiva per giorno"></label></div>
-  <p class="note tu-hint">Scegli cosa segnare, poi tocca i giorni (un secondo tocco lo toglie). La notte va sul giorno in cui inizia.</p>
+  <div class="tu-nav"><button class="btn ghost sm" data-act="tu-m" data-d="-1" aria-label="Mese prima">‹</button><h3>${MESE_L(ym)} <small>${cart?`cartellino letto${cart.provvisorio?" (provvisorio)":""}${nDiff?` · ${nDiff} ${nDiff===1?"giorno diverso":"giorni diversi"} dal piano`:""}`:p.giorni?`piano · ${p.giorni} ${p.giorni===1?"giorno segnato":"giorni segnati"}`:"piano vuoto"}</small></h3><button class="btn ghost sm" data-act="tu-m" data-d="1" aria-label="Mese dopo">›</button></div>
+  <div class="tu-tools" role="toolbar" aria-label="Cosa segnare nel piano">${tool}<label class="tu-h" ${TU_T==="a"?"":"hidden"}>ore <input class="in" id="tu-h" inputmode="decimal" value="${nm(TU_H)}" aria-label="Ore di aggiuntiva per giorno"></label></div>
+  <div class="tu-tools tu-tools2" role="toolbar" aria-label="Inserimento rapido">${tool2}</div>
+  <p class="note tu-hint">${hint}${cart?" In questo mese i giorni mostrano il cartellino: le modifiche cambiano il piano (voci tratteggiate).":""}</p>
+  ${TU_MSG?`<p class="note tu-msg" role="status">${esc(TU_MSG)}</p>`:""}
   <div class="tu-g">${TU_DOW.map((d,i)=>`<span class="tu-dw${i>4?" tu-fest":""}">${d}</span>`).join("")}${cells}</div>
-  ${READONLY?"":`<div class="actions"><button class="lnk" data-act="tu-clear" ${p.giorni?"":"disabled"}>svuota il mese</button></div>`}
+  ${cart?`<p class="note">N notte (sul giorno in cui inizia), F guardia festiva, A aggiuntiva, Fe ferie, R recupero; in basso le ore del giorno. Tratteggio = nel piano ma non nel cartellino, o giorno diverso dal piano. <a href="#presenze" data-act="go" data-tab="presenze">Timbrature del mese</a></p>`:""}
+  <div class="actions">${READONLY?"":`<button class="lnk" data-act="tu-clear" ${p.giorni?"":"disabled"}>svuota il piano del mese</button>`}<button class="btn ghost sm" data-act="tu-ics" ${fut?"":"disabled"}>Esporta nel calendario del telefono (.ics)</button></div>
  </div>
  <div class="grid tu-sum"><div class="box"><h3>Ore del piano</h3>${riep}<p class="note">Ore medie per notte, festiva e giornata di aggiuntiva ${H.daCart?"dai cartellini letti":"predefinite (12 h, 12 h, 4 h): diventano le tue medie quando ci sono cartellini"}.</p></div>
   <div class="box"><h3>Compenso stimato</h3>${soldi}<p class="note">Lordo = ore × tariffa dell'ultimo cedolino. Netto: guardie meno contributi e IRPEF allo scaglione stimato, aggiuntiva meno l'imposta sostitutiva del 15%. Pagato di norma con il cedolino di due mesi dopo; finché il cartellino non c'è, la stima di Finanze usa questo piano.</p></div></div>
  ${cmp}
 </section>`;};
-function tuSet(d){if(READONLY)return;const t=Object.assign({},(S.turni||{})[d]||{}),k=TU_T;
- if(k==="x"){delete S.turni[d];}
- else{if(k==="a"){const h=TU_H>0&&TU_H<=24?TU_H:turniOre().hA;if(t.a===h)delete t.a;else t.a=h;}else if(t[k])delete t[k];else t[k]=1;
-  if(t[k]&&(k==="fe"||k==="rc")){["n","f","a",k==="fe"?"rc":"fe"].forEach(x=>delete t[x]);}
-  else if(t[k]&&["n","f","a"].includes(k)){delete t.fe;delete t.rc;}
-  if(Object.keys(t).length)S.turni[d]=t;else delete S.turni[d];}
- scheduleSave();render();}
+function tuPut(d,k,mode){if(k==="x"){delete S.turni[d];return;}const t=Object.assign({},(S.turni||{})[d]||{});
+ if(k==="a"){const h=TU_H>0&&TU_H<=24?TU_H:turniOre().hA;if(mode==="set"||t.a!==h)t.a=h;else delete t.a;}else if(mode==="set"||!t[k])t[k]=1;else delete t[k];
+ if(t[k]&&(k==="fe"||k==="rc")){["n","f","a",k==="fe"?"rc":"fe"].forEach(x=>delete t[x]);}
+ else if(t[k]&&["n","f","a"].includes(k)){delete t.fe;delete t.rc;}
+ if(Object.keys(t).length)S.turni[d]=t;else delete S.turni[d];}
+function tuSet(d){if(READONLY)return;const k=TU_T;TU_MSG="";
+ if(k==="cw"){const x=tuD(d),mon=new Date(x.getFullYear(),x.getMonth(),x.getDate()-((x.getDay()+6)%7));let n=0;
+  for(let i=0;i<7;i++){const dst=isoD(new Date(mon.getFullYear(),mon.getMonth(),mon.getDate()+i)),src=isoD(new Date(mon.getFullYear(),mon.getMonth(),mon.getDate()+i-7));
+   if(S.turni[src]&&!S.turni[dst]){S.turni[dst]=Object.assign({},S.turni[src]);n++;}}
+  TU_MSG=n?`${n===1?"Copiato un giorno":"Copiati "+n+" giorni"} dalla settimana precedente.`:"Niente da copiare: la settimana prima è vuota oppure questa ha già i suoi turni.";
+  if(n)scheduleSave();render();return;}
+ if(TU_RNG){if(!TU_R0){TU_R0=d;TU_MSG="Primo giorno: "+dIt(d)+". Ora tocca l'ultimo.";render();return;}
+  const ab=[TU_R0,d].sort(),ds=[];for(let x=tuD(ab[0]),e=tuD(ab[1]),i=0;x<=e&&i<93;i++){ds.push(isoD(x));x=new Date(x.getFullYear(),x.getMonth(),x.getDate()+1);}
+  const use=(k==="fe"||k==="rc")?ds.filter(z=>!festivo(tuD(z))):ds;use.forEach(z=>tuPut(z,k,"set"));
+  TU_R0=null;TU_MSG=`${k==="x"?"Cancellati":"Segnati"} ${use.length} giorni (${dIt(ab[0])} – ${dIt(ab[1])})${use.length<ds.length?", saltati "+(ds.length-use.length)+" tra sabati, domeniche e festivi":""}.`;
+  scheduleSave();render();return;}
+ tuPut(d,k,"toggle");scheduleSave();render();}
+/* v73: esportazione del piano in un file .ics (iCalendar) da aprire con il calendario del telefono. UID stabile per
+   giorno e tipo: reimportando, gli eventi già presenti si aggiornano invece di raddoppiare. Notte 20:00–08:00 e festiva
+   08:00–20:00 (orari indicativi, ora locale); aggiuntiva, ferie e recupero come eventi dell'intera giornata. */
+function tuIcs(){const da=(TU_M||TODAY.slice(0,7))+"-01",ks=Object.keys(S.turni||{}).filter(k=>k>=da).sort();
+ if(!ks.length){TU_MSG="Nessun turno da esportare da questo mese in poi.";render();return;}
+ const z=s=>s.replace(/-/g,""),next=d=>{const x=tuD(d);return isoD(new Date(x.getFullYear(),x.getMonth(),x.getDate()+1));},st=new Date().toISOString().replace(/[-:]/g,"").slice(0,15)+"Z";
+ const L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Gestionale//Turni//IT","CALSCALE:GREGORIAN","METHOD:PUBLISH","X-WR-CALNAME:Turni"];let n=0;
+ const ev=(d,k,tit,a,b,libero)=>{n++;L.push("BEGIN:VEVENT",`UID:gestionale-turni-${z(d)}-${k}@gestionale`,`DTSTAMP:${st}`,a,b,`SUMMARY:${tit}`,"TRANSP:"+(libero?"TRANSPARENT":"OPAQUE"),"END:VEVENT");};
+ ks.forEach(d=>{const t=S.turni[d],D=z(d),N=z(next(d)),g1=`DTSTART;VALUE=DATE:${D}`,g2=`DTEND;VALUE=DATE:${N}`;
+  if(t.n)ev(d,"n","Guardia notturna",`DTSTART:${D}T200000`,`DTEND:${N}T080000`);
+  if(t.f)ev(d,"f","Guardia festiva",`DTSTART:${D}T080000`,`DTEND:${D}T200000`);
+  if(t.a)ev(d,"a",`Attività aggiuntiva (${hmF(t.a)} h)`,g1,g2);
+  if(t.fe)ev(d,"fe","Ferie",g1,g2,true);
+  if(t.rc)ev(d,"rc","Recupero ore",g1,g2,true);});
+ L.push("END:VCALENDAR");
+ const blob=new Blob([L.join("\r\n")+"\r\n"],{type:"text/calendar;charset=utf-8"}),u=URL.createObjectURL(blob),l=document.createElement("a");
+ l.href=u;l.download="turni-da-"+da.slice(0,7)+".ics";document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);
+ TU_MSG=`File con ${n} eventi (da ${MESE_L(da.slice(0,7)).toLowerCase()} in poi) scaricato: aprilo per aggiungerli al calendario.`;render();}
 view.addEventListener("click",e=>{const b=e.target.closest("[data-act^='tu-']");if(!b)return;const a=b.dataset.act;e.preventDefault();
  if(!S.turni)S.turni={};
  if(a==="tu-day")tuSet(b.dataset.d);
- else if(a==="tu-tool"){TU_T=b.dataset.t;render();}
- else if(a==="tu-m"){TU_M=ymAdd(TU_M||TODAY.slice(0,7),+b.dataset.d);render();}
- else if(a==="tu-clear"){const ks=Object.keys(S.turni).filter(k=>k.startsWith(TU_M));if(!ks.length||!confirm(`Togliere i ${ks.length} giorni segnati in ${MESE_L(TU_M).toLowerCase()}?`))return;ks.forEach(k=>delete S.turni[k]);scheduleSave();render();}});
+ else if(a==="tu-tool"){TU_T=b.dataset.t;TU_R0=null;TU_MSG="";if(TU_T==="cw")TU_RNG=false;render();}
+ else if(a==="tu-rng"){TU_RNG=!TU_RNG;TU_R0=null;TU_MSG="";render();}
+ else if(a==="tu-ics")tuIcs();
+ else if(a==="tu-m"){TU_M=ymAdd(TU_M||TODAY.slice(0,7),+b.dataset.d);if(!TU_R0)TU_MSG="";render();}
+ else if(a==="tu-clear"){const ks=Object.keys(S.turni).filter(k=>k.startsWith(TU_M));if(!ks.length||!confirm(`Togliere i ${ks.length} giorni segnati in ${MESE_L(TU_M).toLowerCase()}?`))return;ks.forEach(k=>delete S.turni[k]);TU_MSG="";scheduleSave();render();}});
 view.addEventListener("change",e=>{if(e.target.id!=="tu-h")return;const v=parseFloat(String(e.target.value).replace(",","."));if(v>0&&v<=24){TU_H=q25(v);e.target.value=fN.format(TU_H);}else e.target.value=fN.format(TU_H);});
 /* ================= v59: orario e riposi (dalle timbrature dei cartellini) =================
    Riferimenti: D.Lgs. 66/2003 art. 4 (durata media ≤ 48 h ogni 7 giorni, straordinari compresi, media su un periodo
@@ -2016,7 +2181,7 @@ function oraChart(sett){const W=Math.max(320,sett.length*18+50),H=170,L=34,T=10,
  return `<div class="tbl-wrap flat o-wrap"><svg class="o-ch" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Ore lavorate per settimana">${g}${bs}${lab}</svg></div>`;}
 V["lv-ora"]=()=>{const L=S.cart?S.cart.lista:[];
  const head=`<div class="sheet-h"><h2>Orario e riposi</h2><p>Dalle timbrature dei cartellini: riposi tra un turno e l'altro e ore lavorate per settimana (compresa l'aggiuntiva, che non entra nelle ore dovute ma è comunque lavoro), confrontati con i limiti di legge sull'orario di lavoro.</p></div>`;
- if(!L.length)return `<section class="sheet">${head}<div class="banner">Nessun cartellino ancora: <a href="#presenze">Presenze e ferie</a>.</div></section>`;
+ if(!L.length)return `<section class="sheet">${head}<div class="banner">Nessun cartellino ancora: <a href="#presenze">Recupero e ferie</a>.</div></section>`;
  const O=oraDati(),rs=O.rip.slice().reverse(),lastW=O.sett.filter(x=>x.full).slice(-1)[0];
  const rows=rs.map(r=>`<tr><td>${dtIt(r.fine)}</td><td>${dtIt(r.inizio)}</td><td class="neg"><b>${hm(r.min)}</b></td></tr>`).join("");
  return `<section class="sheet">${head}
@@ -2037,51 +2202,10 @@ V["lv-ora"]=()=>{const L=S.cart?S.cart.lista:[];
 /* ================= v59: ore di aggiuntiva certificate (report U.O.C. Libera Professione) ================= */
 /* S.aggCert {"YYYY-MM": ore}: se c'è, sostituisce le ore timbrate nella stima del pagamento dell'aggiuntiva */
 const aggOre=c=>{const v=(S.aggCert||{})[c.periodo];return v!=null?v:c.agg/60;};
-function aggCertBox(L){const M=L.filter(c=>c.agg>0||(S.aggCert||{})[c.periodo]!=null).slice().reverse();if(!M.length)return "";
- return `<div class="box" id="ac-box"><h3>Ore di aggiuntiva certificate</h3>
-  <div class="ac-l">${M.map(c=>{const v=(S.aggCert||{})[c.periodo];
-   return `<label class="ac-r"><span>${MESE_L(c.periodo)}<br><small class="muted">timbrate ${hm(c.agg)}</small></span><input class="in ac-in" data-ym="${c.periodo}" inputmode="decimal" value="${v!=null?fN.format(v):""}" placeholder="ore" aria-label="Ore certificate di ${MESE_L(c.periodo).toLowerCase()}" ${READONLY?"disabled":""}></label>`;}).join("")}</div>
-  <p class="note">Le ore pagate sono quelle del report della U.O.C. Libera Professione, che può arrotondare rispetto alle timbrature. Se le scrivi qui, la stima del pagamento usa queste al posto delle timbrate (in ore decimali: 8,5 = 8 ore e 30). Vuoto = ore timbrate.</p></div>`;}
 view.addEventListener("change",e=>{const t=e.target;if(!t.classList||!t.classList.contains("ac-in")||READONLY)return;
  const ym=t.dataset.ym,raw=String(t.value).trim().replace(",",".");if(!S.aggCert)S.aggCert={};
  const prev=S.aggCert[ym];if(raw===""){if(prev==null)return;delete S.aggCert[ym];}else{const v=parseFloat(raw);if(!(v>=0&&v<=300)){t.classList.add("bad");return;}const nv=Math.round(v*100)/100;if(prev===nv)return;S.aggCert[ym]=nv;}
  scheduleSave();setTimeout(render,0);});
-/* ================= v59: anno mese per mese (guardie e aggiuntiva) ================= */
-function annoBox(Y){const P=cartPagamenti(),L=(S.cart?S.cart.lista:[]).filter(c=>c.periodo.startsWith(Y)),last=L.length?L[L.length-1].periodo:"";
- const pm=[...new Set(Object.keys(S.turni||{}).map(k=>k.slice(0,7)))].filter(m=>m.startsWith(Y)&&m>last).sort().map(pianoMese).filter(q=>q.lav);
- const mesi=[...L.map(c=>({ym:c.periodo,n:c.tz.notte.mese/60,f:c.tz.fest.mese/60,a:aggOre(c),pj:false})),...pm.map(q=>({ym:q.ym,n:q.oreN,f:q.oreF,a:q.a,pj:true}))];
- if(!mesi.length)return "";
- const soldi=m=>{if(m.pj){const $=pianoSoldi(pianoMese(m.ym));return{l:$.lordo,n:$.netto,st:"piano"};}
-  const rr=P.righe.filter(r=>r.periodo===m.ym);const l=sum(rr.map(r=>r.pag?r.pag.importo:(r.stima||0)));
-  const n=sum(rr.map(r=>{const v=r.pag?r.pag.importo:r.stima;return v?lavNetto(r.tipo,v,r.pag?r.pag.ced[0]:r.atteso)||0:0;}));
-  const st=!rr.length?"":rr.every(r=>r.pag)?"pagato":rr.some(r=>r.pag)?"in parte":"in arrivo";return{l,n,st};};
- const R2=mesi.map(m=>Object.assign(m,{$:soldi(m)})),top=Math.max(12,...R2.map(m=>m.n+m.f+m.a));
- const W=Math.max(300,R2.length*46+40),H=150,T=8,B=22,ph=H-T-B,yy=v=>T+ph-v/top*ph,slot=(W-36)/R2.length,bw=Math.min(26,slot-10);
- let bars="";R2.forEach((m,i)=>{const cx=36+slot*i+slot/2;let acc=0;[["n","var(--inv)"],["f","var(--tax)"],["a","var(--ent-t)"]].forEach(([k,c])=>{const v=m[k];if(!(v>0))return;
-  bars+=`<rect x="${(cx-bw/2).toFixed(1)}" y="${yy(acc+v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(ph*v/top).toFixed(1)}" style="fill:${c}" ${m.pj?'class="a-pj"':""}><title>${MESE_L(m.ym)}${m.pj?" (piano)":""}: ${k==="n"?"notti":k==="f"?"festive":"aggiuntiva"} ${hmF(v)} h</title></rect>`;acc+=v;});
-  bars+=`<text x="${cx}" y="${H-6}" text-anchor="middle">${MESI[+m.ym.slice(5)-1].slice(0,3).toLowerCase()}</text>`;});
- const g=[0,Math.round(top/2),top].map(v=>`<line x1="36" x2="${W-2}" y1="${yy(v)}" y2="${yy(v)}" style="stroke:var(--line)" stroke-dasharray="3 4"/><text x="31" y="${yy(v)+4}" text-anchor="end">${v}</text>`).join("");
- const tL=sum(R2.map(m=>m.$.l)),tN=sum(R2.map(m=>m.$.n||0)),tH=sum(R2.map(m=>m.n+m.f+m.a));
- const rows=R2.map(m=>`<tr${m.pj?' class="a-pjr"':""}><td>${MESE_L(m.ym)}<br><small class="muted">${m.pj?"dal piano":m.$.st||""}</small></td><td>${hmF(m.n+m.f+m.a)}</td><td>${m.$.l?fmt(m.$.l):"—"}</td><td>${m.$.n?fmt(m.$.n):"—"}</td></tr>`).join("");
- const nG=P.tG!=null?lavNetto("guardia",P.tG,TODAY.slice(0,7)):null,nA=P.tA!=null?P.tA*0.85:null;
- return `<div class="box" id="anno-box"><h3>Mese per mese · ${Y} <small>${hmF(tH)} ore · ≈ ${fmt(tN)} netti</small></h3>
-  <div class="tbl-wrap flat o-wrap"><svg class="o-ch" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Ore di guardia e aggiuntiva mese per mese ${Y}"><defs><pattern id="a-pjp" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="var(--surface)" opacity=".55"/></pattern></defs>${g}${bars}</svg></div>
-  <ul class="pleg o-leg"><li><i style="background:var(--inv)"></i><span>Guardie notturne</span></li><li><i style="background:var(--tax)"></i><span>Guardie festive</span></li><li><i style="background:var(--ent-t)"></i><span>Aggiuntiva</span></li><li><i class="a-pjl"></i><span>Dal piano turni</span></li></ul>
-  <div class="tbl-wrap flat"><table class="a-t"><thead><tr><th>Mese lavorato</th><th>Ore</th><th>Lordo</th><th>Netto ≈</th></tr></thead><tbody>${rows}</tbody>
-   <tfoot><tr class="tot"><td>Totale</td><td>${hmF(tH)}</td><td>${fmt(tL)}</td><td>${fmt(tN)}</td></tr></tfoot></table></div>
-  <dl class="kv">${nG!=null?kv("Un'ora di guardia <small>netto stimato</small>",fmt(nG)+"/h"):""}${nA!=null?kv("Un'ora di aggiuntiva <small>netto</small>",fmt(nA)+"/h"):""}</dl>
-  <p class="note">Ore per mese lavorato (si pagano di norma due mesi dopo). Lordo = pagato nel cedolino se c'è, altrimenti stima (ore × tariffa). Netto stimato anche per i mesi pagati: il cedolino non separa le trattenute per voce.</p></div>`;}
-/* ================= v59: calendario del mese dal cartellino (Presenze) ================= */
-function cartCal(x){const Y=+x.periodo.slice(0,4),M=+x.periodo.slice(5),dim=new Date(Y,M,0).getDate(),off=(new Date(Y,M-1,1).getDay()+6)%7,byG={};x.giorni.forEach(g=>byG[g.g]=g);
- let c="";for(let i=0;i<off;i++)c+=`<span class="tu-c tu-v" aria-hidden="true"></span>`;
- for(let g=1;g<=dim;g++){const d=byG[g]||{},tags=[],pl=(S.turni||{})[dayISO(Y,M,g)]||{};
-  if(x.notti.includes(g))tags.push(`<i class="tu-t tu-n">N</i>`);if(x.festive.includes(g))tags.push(`<i class="tu-t tu-f">F</i>`);
-  const am=x.aggGiorni.includes(g)?sum((d.c||[]).filter(z=>z[0]==="000038").map(z=>z[1]||0)):0;if(am)tags.push(`<i class="tu-t tu-a">A ${hm(am)}</i>`);
-  if(x.ferieGiorni.includes(g))tags.push(`<i class="tu-t tu-fe">Fe</i>`);if(x.recGiorni.includes(g))tags.push(`<i class="tu-t tu-rc">R</i>`);
-  const diff=(!!pl.n!==x.notti.includes(g))||(!!pl.f!==x.festive.includes(g))||(!!pl.fe!==x.ferieGiorni.includes(g));
-  const hasPl=Object.keys(S.turni||{}).some(k=>k.startsWith(x.periodo));
-  c+=`<span class="tu-c${festivo(new Date(Y,M-1,g))?" tu-fest":""}${hasPl&&diff?" tu-diff":""}" title="${hasPl&&diff?"diverso dal piano turni":""}"><b>${g}</b>${tags.join("")}${d.tc?`<small class="tu-o">${hm(d.tc)}</small>`:""}</span>`;}
- return `<div class="tu-g tu-ro">${TU_DOW.map((d,i)=>`<span class="tu-dw${i>4?" tu-fest":""}">${d}</span>`).join("")}${c}</div>`;}
 function cartInfo(){const cs=cartState(),c=S.cart,L=c?c.lista:[];
  return [["Cartellini letti",c?L.filter(x=>x.ok).length+" verificati"+(L.some(x=>!x.ok)?", "+L.filter(x=>!x.ok).length+" da controllare":"")+(c.errori.length?", "+c.errori.length+" illeggibili":""):"—"],
   ["Mesi",L.length?MESE_L(L[0].periodo)+" – "+MESE_L(L[L.length-1].periodo):"nessuno"],
@@ -2185,64 +2309,61 @@ const psum=v=>`<span data-psum hidden>${v}</span>`;
 V.lavoro=()=>{const c=S.cart,L=c?c.lista:[];
  const head=`<div class="sheet-h"><h2>Dashboard lavoro${L.length?" "+L[L.length-1].periodo.slice(0,4):""}</h2><p>${L.length?`Ultimo cartellino: ${MESE_L(L[L.length-1].periodo).toLowerCase()}${L[L.length-1].provvisorio?" (provvisorio)":""}.`:"Cartellini presenze e cedolini letti sul PC di casa."}</p></div>`;
  if(!L.length)return `<section class="sheet">${head}<div class="banner">Nessun cartellino ancora. ${hubUrl()?"Salva i PDF nella cartella Cartellini e premi «Aggiorna ora».":"Imposta prima l'indirizzo dell'Hub in <a href=\"#collegamenti\">Collegamenti e backup</a>."}</div>
-  <div class="actions"><button class="btn" data-act="x-cart">Aggiorna ora</button><a class="btn ghost" href="#turni">Turni</a><a class="btn ghost" href="#cedolini">Cedolini</a></div><p class="note" id="lk-cart-msg" ${linkMsgs.cart?"":"hidden"}>${linkMsgs.cart}</p></section>`;
- const x=L[L.length-1],anno=x.periodo.slice(0,4),Lanno=L.filter(y=>y.periodo.startsWith(anno)),mn=MESI[+x.periodo.slice(5)-1].toLowerCase(),m3=ym=>MESI[+ym.slice(5)-1].slice(0,3).toLowerCase();
+  <div class="actions"><button class="btn" data-act="x-cart">Aggiorna ora</button><a class="btn ghost" href="#turni">Calendario</a><a class="btn ghost" href="#cedolini">Cedolini</a></div><p class="note" id="lk-cart-msg" ${linkMsgs.cart?"":"hidden"}>${linkMsgs.cart}</p></section>`;
+ const x=L[L.length-1],anno=x.periodo.slice(0,4),mn=MESI[+x.periodo.slice(5)-1].toLowerCase(),m3=ym=>MESI[+ym.slice(5)-1].slice(0,3).toLowerCase(),low=s=>s.toLowerCase();
  const gN=x.tz.notte.mese/60,gF=x.tz.fest.mese/60,ag=x.agg/60,fat=(x.fatto||0)/60,dov=(x.dovuto||0)/60,ord=Math.max(0,fat-gN-gF); /* le ore fatte del cartellino non comprendono l'aggiuntiva: è sempre extra, fuori dalle dovute */
  const main=[["Orario ordinario",ord,"c-liq"],["Guardie notturne",gN,"c-inv"],["Guardie festive",gF,"c-tasse"]],mainX=[...main,["Attività aggiuntiva (extra)",ag,"c-ent","hb-x"]];
  const saldo=x.fatto!=null&&x.dovuto!=null?x.fatto-x.dovuto:null,u=cartUsate(L,x);
  const fer=x.ferie,ferRes=fer.tot!=null?fer.tot:fer.co.residuo+fer.fs.residuo+fer.ap.residuo,ferGod=fer.co.fruiti+fer.fs.fruiti+fer.ap.fruiti;
- const P=cartPagamenti(),arr=P.righe.filter(r=>r.stato==="attesa"),pag=P.righe.filter(r=>r.pag&&r.periodo.startsWith(anno)),vrf=P.righe.filter(r=>["meno","piu","manca"].includes(r.stato));
- const totPag=sum(pag.map(r=>r.pag.importo)),netOf=r=>r.stima!=null?lavNetto(r.tipo,r.stima,r.atteso)||0:0,arrN=sum(arr.map(netOf)),arrL=sum(arr.map(r=>r.stima||0));
+ const CM=compMesi(),P=CM.P,arr=P.righe.filter(r=>r.stato==="attesa"),MA=CM.mesi.filter(m=>m.ym.startsWith(anno));
+ const netOf=r=>r.stima!=null?lavNetto(r.tipo,r.stima,r.atteso)||0:0,arrN=sum(arr.map(netOf)),arrL=sum(arr.map(r=>r.stima||0)),totPag=sum(MA.map(m=>m.pagato));
+ const next=P.ultimoCed?ymAdd(P.ultimoCed,1):"",sN=next?cedStima(next):null;
  const ced=(S.ced?S.ced.lista:[]).filter(c=>c.controllo.ok),cl=ced[ced.length-1],cd=cl?cedDerive(cl):null;
  const nf=v=>fN.format(v),gg=v=>nf(v)+" gg";
  const tym=TODAY.slice(0,7),tp=pianoMese(tym),t$=pianoSoldi(tp),tmn=MESI[+tym.slice(5)-1].toLowerCase(),fProg=ferieProgr();
  const OD=oraDati(),oMed=OD.media!=null?OD.media/60:null,wk=OD.sett.filter(w=>w.full).slice(-10);
- /* recupero: residuo a fine mese, mese per mese */
+ /* prossimo turno segnato nel piano (da oggi) */
+ const prox=Object.keys(S.turni||{}).filter(k=>k>=TODAY&&(S.turni[k].n||S.turni[k].f||S.turni[k].a)).sort()[0],proxT=prox?S.turni[prox]:null;
+ const proxL=prox?`${proxT.n?"notte":proxT.f?"festiva":"aggiuntiva"} ${prox===TODAY?"oggi":"il "+ddIt(prox)}`:"";
  const recM=L.slice(-8).map(y=>({l:m3(y.periodo),segs:[[Math.max(0,(y.recupero||0)/60),"c-risp"]],t:`${MESE_L(y.periodo)}: residuo ${hm(y.recupero)}`}));
- /* guardie e aggiuntiva dell'anno, mese per mese (+ mesi del piano dopo l'ultimo cartellino) */
- const pmA=[...new Set(Object.keys(S.turni||{}).map(k=>k.slice(0,7)))].filter(m=>m.startsWith(anno)&&m>x.periodo).sort().map(pianoMese).filter(q=>q.lav);
- const gaM=[...Lanno.map(y=>({ym:y.periodo,n:y.tz.notte.mese/60,f:y.tz.fest.mese/60,a:aggOre(y)})),...pmA.map(q=>({ym:q.ym,n:q.oreN,f:q.oreF,a:q.a,pj:true}))];
- const nA=sum(gaM.filter(m=>!m.pj).map(m=>m.n)),fA=sum(gaM.filter(m=>!m.pj).map(m=>m.f)),aA=sum(gaM.filter(m=>!m.pj).map(m=>m.a));
- /* pagamenti in arrivo raggruppati per mese di pagamento */
+ const nA=sum(MA.filter(m=>!m.pj).map(m=>m.n)),fA=sum(MA.filter(m=>!m.pj).map(m=>m.f)),aA=sum(MA.filter(m=>!m.pj).map(m=>m.a));
+ /* pagamenti in arrivo raggruppati per cedolino */
  const byPag={};arr.forEach(r=>{(byPag[r.atteso]=byPag[r.atteso]||[]).push(r);});
  const pagRows=Object.keys(byPag).sort().map(ym=>{const rr=byPag[ym];return `<li><span><b>${MESE_L(ym)}</b><small>${rr.map(r=>(r.tipo==="guardia"?"guardia ":"aggiuntiva ")+m3(r.periodo)).join(" · ")}</small></span><span class="lv-pv"><b>≈ ${fmt(sum(rr.map(netOf)))}</b><small>lordo ${fmt(sum(rr.map(r=>r.stima||0)))}</small></span></li>`;}).join("");
  const ferTot=ferGod+ferRes,ferP=Math.min(fProg.length,ferRes);
  return `<section class="sheet">${head}
  <div class="actions"><button class="btn" data-act="x-cart">Aggiorna ora</button></div><p class="note" id="lk-cart-msg" ${linkMsgs.cart?"":"hidden"}>${linkMsgs.cart}</p>
- ${vrf.length?`<div class="banner">${vrf.length===1?"Un pagamento":vrf.length+" pagamenti"} di guardie o aggiuntiva da verificare: <a href="#lv-pag">Guardie e aggiuntiva</a>.</div>`:""}
+ ${lavAvvisiBox()}
  <div class="box pcard"><h3>Ore di ${mn} <small>${x.provvisorio?"cartellino provvisorio":""}</small></h3>
  <div class="pcard-in">
-  <a class="pcard-main pmain lv-main" href="#presenze" data-act="go" data-tab="presenze" title="Apri Presenze e ferie">
+  <a class="pcard-main pmain lv-main" href="#presenze" data-act="go" data-tab="presenze" title="Apri Recupero e ferie">
    <div class="lv-hero"><span class="lv-big">${hm(x.fatto)}<small> h d'orario</small></span><span class="lv-sub">dovute ${hm(x.dovuto)} · saldo <b class="${saldo>0?"pos":saldo<0?"neg":""}">${hmS(saldo)}</b>${ag>0?` · <span class="nt-ent">+ ${hmF(ag)} h di aggiuntiva</span>`:""}</span></div>
    ${hbar(mainX,(Math.max(fat,dov)+ag)*1.03,{v:dov,l:"dovute "+hm(x.dovuto)},hmF,"Ore di "+mn)}
    ${lgd(main,hmF)}${ag>0?`<ul class="lv-lg lv-lgx"><li><i style="background:var(--c-ent)"></i><span>Attività aggiuntiva · extra, fuori dalle dovute</span><b>${hmF(ag)}</b></li></ul>`:""}</a>
   <div class="pcard-sub">
-   <a class="psub" href="#turni" data-act="go" data-tab="turni" title="Apri Turni"><h4>Turni di ${tmn} <small>${tp.giorni?`${tp.n} notti · ${tp.f} festive${tp.a?" · "+hmF(tp.a)+" h agg.":""}`:"nessun turno segnato"}</small></h4>${psum(t$.netto!=null&&tp.lav?"≈ "+fmt(t$.netto):tp.giorni?tp.giorni+" gg":"—")}
+   <a class="psub" href="#turni" data-act="go" data-tab="turni" data-tum="${tym}" title="Apri il calendario"><h4>Calendario di ${tmn} <small>${proxL?"prossimo turno: "+proxL:tp.giorni?`${tp.n} notti · ${tp.f} festive${tp.a?" · "+hmF(tp.a)+" h agg.":""}`:"nessun turno segnato"}</small></h4>${psum(tp.giorni?`${tp.n+tp.f} guardie`+(tp.a?" · "+hmF(tp.a)+" h":""):"—")}
     <div class="psub-in">${miniCal(tym)}<div>
     <dl class="kv">${kv("Guardie",`${tp.n+tp.f} · ${hmF(tp.oreG)} h`)}${kv("Aggiuntiva",hmF(tp.a)+" h")}${tp.fe.length?kv("Ferie",nGg(tp.fe.length)):""}${t$.netto!=null&&tp.lav?kv(`Netto stimato <small>a ${MESI[+t$.pag.slice(5)-1].toLowerCase()}</small>`,`<b>${fmt(t$.netto)}</b>`):""}</dl></div></div></a>
-   <a class="psub" href="#lv-ora" data-act="go" data-tab="lv-ora" title="Apri Orario e riposi"><h4>Orario e riposi <small>${OD.rip.length?OD.rip.length+(OD.rip.length===1?" riposo":" riposi")+" sotto 11 h":"nessun riposo sotto 11 h"}</small></h4>${psum(oMed!=null?hmF(oMed)+" h/sett.":"—")}
-    <div class="psub-in lv-col">${miniBars(wk.map(w=>({l:ddIt(w.da),segs:[[w.min/60,w.min>ORA_SETT?"c-tasse":w.fe?"c-fisse":"c-liq"]],t:`${ddIt(w.da)}–${ddIt(w.a)}: ${hm(w.min)} h${w.fe?" (con ferie)":""}`})),{ref:{v:48,l:"48 h"},label:"Ore delle ultime settimane"})}
-    <dl class="kv">${kv(`Media settimanale <small>${OD.nMed} settimane</small>`,oMed!=null?hmF(oMed)+" h":"—")}${kv("Settimane oltre 48 h",String(OD.sopra.length))}${kv("Riposi sotto 11 h",String(OD.rip.length))}</dl></div></a>
-   <a class="psub" href="#presenze" data-act="go" data-tab="presenze" title="Apri Presenze e ferie"><h4>Recupero ore <small>a fine ${mn}</small></h4>${psum(hm(x.recupero))}
+   <a class="psub" href="#lv-pag" data-act="go" data-tab="lv-pag" title="Apri Compensi"><h4>Compensi <small>${sN?"prossimo cedolino, "+low(MESE_L(next)):arr.length?"guardie e aggiuntiva in arrivo":"nulla in sospeso"}</small></h4>${psum(sN?"≈ "+fmt(sN.tot):arr.length?"≈ "+fmt(arrN):"—")}
+    <div class="psub-in lv-col">${miniBars(MA.map(m=>({l:m3(m.ym),pj:m.pj,segs:[[m.n,"c-inv"],[m.f,"c-tasse"],[m.a,"c-ent"]],t:`${MESE_L(m.ym)}${m.pj?" (piano)":""}: notti ${hmF(m.n)}, festive ${hmF(m.f)}, aggiuntiva ${hmF(m.a)} h`})),{label:"Ore di guardia e aggiuntiva per mese"})}
+    ${lgd([["Guardie notturne",nA,"c-inv"],["Guardie festive",fA,"c-tasse"],["Attività aggiuntiva",aA,"c-ent"]],hmF)}
+    ${pagRows?`<ul class="lv-pl">${pagRows}</ul>`:""}
+    <dl class="kv">${sN?kv(`Prossimo cedolino <small>${low(MESE_L(next))}: fisso + guardie e aggiuntiva di ${m3(sN.src)}</small>`,`<b>≈ ${fmt(sN.tot)}</b>`):""}${arr.length?kv("Guardie e aggiuntiva in arrivo <small>netto stimato</small>",`<b>${fmt(arrN)}</b> <small class="muted">lordo ${fmt(arrL)}</small>`):""}${kv("Già pagati nel "+anno+" <small>lordo</small>",fmt(totPag))}</dl></div></a>
+   <a class="psub" href="#presenze" data-act="go" data-tab="presenze" title="Apri Recupero e ferie"><h4>Recupero e ferie <small>a fine ${mn}</small></h4>${psum(hm(x.recupero)+" h · "+gg(ferRes))}
     <div class="psub-in lv-col">${miniBars(recM,{label:"Residuo di recupero ore a fine mese"})}
-    <dl class="kv">${(()=>{const i=L.indexOf(x),pr=i>0&&L[i-1].periodo===ymAdd(x.periodo,-1)?L[i-1]:null;return (pr?kv("Residuo a fine "+MESI[+pr.periodo.slice(5)-1].toLowerCase(),hm(pr.recupero)):"")+kv("Saldo del mese",hmS(saldo))+(u?kv("Ore recuperate",`−${hm(u)}`):"")+kv("Residuo",`<b>${hm(x.recupero)}</b>`);})()}</dl></div></a>
-   <a class="psub" href="#presenze" data-act="go" data-tab="presenze" title="Apri Presenze e ferie"><h4>Ferie ${anno} <small>${nGg(ferRes)} residue</small></h4>${psum(gg(ferRes))}
-    <div class="psub-in lv-col">${hbar([["Godute",ferGod,"c-spese"],["Programmate nel piano",ferP,"c-inv"],["Libere",ferRes-ferP,"c-liq"]],ferTot,null,gg,"Ferie "+anno)}
-    ${lgd([["Godute",ferGod,"c-spese"],["Programmate nel piano",ferP,"c-inv"],["Residue libere",ferRes-ferP,"c-liq"]],gg)}
-    <dl class="kv">${kv("Congedo ordinario",nf(fer.co.residuo)+" su "+nf(fer.co.spettanti))}${kv("Festività soppresse",nf(fer.fs.residuo))}</dl></div></a>
-   <a class="psub" href="#lv-pag" data-act="go" data-tab="lv-pag" title="Apri Guardie e aggiuntiva"><h4>Guardie e aggiuntiva ${anno} <small>${Lanno.reduce((a,y)=>a+y.notti.length,0)} notti · ${Lanno.reduce((a,y)=>a+y.festive.length,0)} festive · ${hmF(aA)} h agg.</small></h4>${psum(hmF(nA+fA+aA)+" h")}
-    <div class="psub-in lv-col">${miniBars(gaM.map(m=>({l:m3(m.ym),pj:m.pj,segs:[[m.n,"c-inv"],[m.f,"c-tasse"],[m.a,"c-ent"]],t:`${MESE_L(m.ym)}${m.pj?" (piano)":""}: notti ${hmF(m.n)}, festive ${hmF(m.f)}, aggiuntiva ${hmF(m.a)} h`})),{label:"Ore di guardia e aggiuntiva per mese"})}
-    ${lgd([["Guardie notturne",nA,"c-inv"],["Guardie festive",fA,"c-tasse"],["Attività aggiuntiva",aA,"c-ent"]],hmF)}${pmA.length?`<p class="note">Colonne chiare: dal piano turni.</p>`:""}</div></a>
-   <a class="psub" href="#lv-pag" data-act="go" data-tab="lv-pag" title="Apri Guardie e aggiuntiva"><h4>Pagamenti guardie e aggiuntiva <small>${arr.length?"in arrivo":"nulla in sospeso"}</small></h4>${psum(arr.length?"≈ "+fmt(arrN):"—")}
-    <div class="psub-in lv-col">${pagRows?`<ul class="lv-pl">${pagRows}</ul>`:`<p class="muted">Niente in arrivo.</p>`}
-    <dl class="kv">${arr.length?kv("In arrivo <small>netto stimato</small>",`<b>${fmt(arrN)}</b> <small class="muted">lordo ${fmt(arrL)}</small>`):""}${kv("Già pagati nel "+anno+" <small>lordo</small>",fmt(totPag))}</dl></div></a>
+    <dl class="kv">${(()=>{const i=L.indexOf(x),pr=i>0&&L[i-1].periodo===ymAdd(x.periodo,-1)?L[i-1]:null;return (pr?kv("Recupero a fine "+MESI[+pr.periodo.slice(5)-1].toLowerCase(),hm(pr.recupero)):"")+kv("Saldo del mese",hmS(saldo))+(u?kv("Ore recuperate",`−${hm(u)}`):"")+kv("Recupero residuo",`<b>${hm(x.recupero)}</b>`);})()}</dl>
+    ${hbar([["Godute",ferGod,"c-spese"],["Programmate nel piano",ferP,"c-inv"],["Libere",ferRes-ferP,"c-liq"]],ferTot,null,gg,"Ferie "+anno)}
+    ${lgd([["Ferie godute",ferGod,"c-spese"],["Programmate nel piano",ferP,"c-inv"],["Residue libere",ferRes-ferP,"c-liq"]],gg)}
+    <dl class="kv">${kv("Ferie residue",`<b>${nGg(ferRes)}</b>`)}${kv("Congedo ordinario",nf(fer.co.residuo)+" su "+nf(fer.co.spettanti))}${kv("Festività soppresse",nf(fer.fs.residuo))}</dl></div></a>
    ${cd?`<a class="psub" href="#cedolini" data-act="go" data-tab="cedolini" title="Apri i cedolini"><h4>Cedolino di ${MESE_L(cl.periodo).toLowerCase()} <small>pagato il ${dIt(cl.dataPagamento)||"—"}</small></h4>${psum(fmt(cd.netto))}
     <div class="psub-in lv-col">${hbar([["Netto",cd.netto,"c-liq"],["Contributi",cd.contributi,"c-fisse"],["Imposte",cd.tasse,"c-tasse"]],cd.lordo,null,fmt,"Cedolino")}
     ${lgd([["Netto",cd.netto,"c-liq"],["Contributi",cd.contributi,"c-fisse"],["Imposte",cd.tasse,"c-tasse"]])}
     <dl class="kv">${kv("Lordo",fmt(cd.lordo))}</dl></div></a>`:""}
+   <a class="psub" href="#lv-ora" data-act="go" data-tab="lv-ora" title="Apri Orario e riposi"><h4>Orario e riposi <small>${OD.rip.length?OD.rip.length+(OD.rip.length===1?" riposo":" riposi")+" sotto 11 h":"nessun riposo sotto 11 h"}</small></h4>${psum(oMed!=null?hmF(oMed)+" h/sett.":"—")}
+    <div class="psub-in lv-col">${miniBars(wk.map(w=>({l:ddIt(w.da),segs:[[w.min/60,w.min>ORA_SETT?"c-tasse":w.fe?"c-fisse":"c-liq"]],t:`${ddIt(w.da)}–${ddIt(w.a)}: ${hm(w.min)} h${w.fe?" (con ferie)":""}`})),{ref:{v:48,l:"48 h"},label:"Ore delle ultime settimane"})}
+    <dl class="kv">${kv(`Media settimanale <small>${OD.nMed} settimane</small>`,oMed!=null?hmF(oMed)+" h":"—")}${kv("Settimane oltre 48 h",String(OD.sopra.length))}${kv("Riposi sotto 11 h",String(OD.rip.length))}</dl></div></a>
   </div></div></div>
 </section>`;};
-
 /* ================= home: tre sezioni collegate, come l'icona ================= */
 /* v48: sfere con sfumatura (icona bianca, ombra colorata) disposte a triangolo con Finanze più grande in basso;
    puntini animati da Lavoro e da Sondaggi verso Finanze (il verso reale dei dati). Solo i nomi, nessun altro testo. */
@@ -2281,13 +2402,18 @@ const movLbl=k=>(MOV_CAT.find(c=>c[0]===k)||[k,"Da classificare"])[1];
 let MOV=null,MOV_M=null,MOV_BUSY=false,MOV_ERR="",MOV_ALL=false,MOV_REG=false,MOV_Q="",MOV_FC="*";const MOV_PEND={},MOV_LEG=new Set(); // scelte non ancora confermate in «Da rivedere» (sopravvivono ai render)
 view.addEventListener("click",e=>{if(!e.target.closest('[data-act="reload"]'))return;e.preventDefault();
  const go=()=>location.reload();try{navigator.serviceWorker.getRegistration().then(r=>r&&r.update()).then(go,go);}catch(_){go();}});
-function movLoad(){if(MOV)return MOV;try{MOV=JSON.parse(lsGet(MOV_KEY)||"null");}catch(e){MOV=null;}return MOV;}
-function movStore(d){MOV=d;try{lsSet(MOV_KEY,JSON.stringify(d));}catch(e){}}
+/* v71: l'archivio degli estratti si accetta solo se ha l'elenco dei movimenti. Prima una risposta del PC senza
+   «movimenti» veniva salvata così com'era e ogni scheda restava vuota (errore a ogni render) fino a cancellare la chiave. */
+const movOk=d=>!!(d&&typeof d==="object"&&Array.isArray(d.movimenti));
+const movNorm=d=>{["regole","file","errori","quadratura"].forEach(k=>{if(!Array.isArray(d[k]))d[k]=[];});return d;};
+function movLoad(){if(MOV)return MOV;try{const d=JSON.parse(lsGet(MOV_KEY)||"null");MOV=movOk(d)?movNorm(d):null;}catch(e){MOV=null;}return MOV;}
+function movStore(d){MOV=d;if(!lsSet(MOV_KEY,JSON.stringify(d)))console.warn("estratti conto: archivio non salvato sul dispositivo (spazio esaurito?)");}
 async function movSync(manual,path,body){
  if(MOV_BUSY||!hubUrl()){if(manual&&!hubUrl())linkMsg("mov","Serve l'indirizzo dell'Hub.");return;}
  MOV_BUSY=true;if(manual)linkMsg("mov","Leggo gli estratti conto dal PC…");
  try{const r=path?await hubFetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})}):await hubFetch("/api/estratti/archivio");
-  const prima=JSON.stringify(movLoad()&&movLoad().movimenti||[]);movStore(r);MOV_ERR="";if(!READONLY&&(applyEstrSaldi()|applyExtra()|applyLinks())){save();if(current!=="mese")afterExternalChange();}
+  if(!movOk(r))throw new Error("risposta del PC non valida (manca l'elenco dei movimenti)");
+  const prima=JSON.stringify(movLoad()&&movLoad().movimenti||[]);movStore(movNorm(r));MOV_ERR="";if(!READONLY&&(applyEstrSaldi()|applyExtra()|applyLinks())){save();if(current!=="mese")afterExternalChange();}
   if(manual)linkMsg("mov",r.movimenti.length+" movimenti letti.");
   if(current==="mese"||(current==="dashboard"&&JSON.stringify(r.movimenti)!==prima))afterExternalChange();}
  catch(e){MOV_ERR=e.message;if(manual)linkMsg("mov","Estratti conto non letti: "+e.message+".");if(current==="mese")afterExternalChange();}
@@ -2448,7 +2574,7 @@ function autoLinkRic(){const d=movLoad();if(!d||READONLY)return false;
   if(r&&!occ.has(r.id)&&okImp(m,v,t)){put(m,r,m.importo);return;}
   if(ok2(m,v,t)){const r0=rowOf(t,ymAdd(ym,-1));if(r&&r0&&!occ.has(r.id)&&!occ.has(r0.id)){const h=Math.round(m.importo*50)/100;put(m,r0,h);put(m,r,Math.round((m.importo-h)*100)/100);}}});
  return ch;}
-function applyLinks(){if(!Array.isArray(S.link))S.link=[];if(!S.linkMem)S.linkMem={};try{autoLinkRic();}catch(e){console.warn("autoLinkRic",e);}try{autoLinkMan();}catch(_){}
+function applyLinks(){if(!Array.isArray(S.link))S.link=[];if(!S.linkMem)S.linkMem={};try{autoLinkRic();}catch(e){console.warn("autoLinkRic",e);}try{autoLinkMan();}catch(e){console.warn("autoLinkMan",e);}
  const prima=JSON.stringify([S.scadenzario,S.registro,S.ricorrenti,S.patrimonio,S.fondoMov,S.patEstrI]);
  const L=S.link.filter(l=>l.k!=="x");
  /* 1. scadenzario */
@@ -2730,19 +2856,22 @@ themeUI();
 /* ================= avvio ================= */
 (function init(){
  const raw=lsGet(LS_KEY);
- if(raw){try{S=load(JSON.parse(raw));status("ok","Dati salvati su questo dispositivo");}
-  catch(e){S=load(null);status("err","Dati locali illeggibili: ripristina un backup");}}
+ if(raw){let o,letto=false;try{o=JSON.parse(raw);letto=true;S=load(o);status("ok","Dati salvati su questo dispositivo");}
+  /* v71: i dati che non si riescono a leggere (o a caricare) si copiano in una chiave di scorta prima che la prima
+     modifica li sovrascriva; la copia resta finché non la togli a mano. */
+  catch(e){console.warn("caricamento dei dati locali",e);const copia=lsSet(LS_BAD,raw);lsSet(LS_BAD+"-quando",new Date().toISOString()+(letto?" (errore nel caricamento: "+e.message+")":" (JSON non valido)"));
+   S=load(null);BAD_LOCAL=copia?"copia":"no";status("err","Dati locali illeggibili: ripristina un backup");}}
  else{S=load(null);status("busy","Nessun dato: importa o ripristina un backup");}
- svLoad();try{if(!READONLY&&(applyExtra()|applyLinks()))scheduleSave();}catch(e){}render();refreshLinks();
+ svLoad();try{if(!READONLY&&(applyExtra()|applyLinks()))scheduleSave();}catch(e){console.warn("collegamenti all'avvio",e);AVVIO_ERR=e.message;}render();if(AVVIO_ERR)status("err","Errore nei collegamenti all'avvio: "+AVVIO_ERR);refreshLinks();
  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}
- setTimeout(()=>{hubPull().finally(()=>{sondSync(false);cedSync(false);cartSync(false);hubSync(false);movSync(false);});},1200);
+ setTimeout(syncAll,1200);
  setTimeout(()=>svHubSync(false),4000);
- document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){hubPull().finally(()=>{sondSync(false);cedSync(false);cartSync(false);hubSync(false);movSync(false);});}
+ document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")syncAll();
   else if(dirty)save();});
  window.addEventListener("pagehide",()=>{if(dirty)save();});
- window.addEventListener("online",()=>{sondSync(false);cedSync(false);cartSync(false);hubSync(false);movSync(false);});
+ window.addEventListener("online",syncAll);
  window.addEventListener("storage",e=>{
   if(e.key===SOND_LS_KEY){svLoad();sondSync(false);if(["home"].includes(current))afterExternalChange();}
-  else if(e.key===LS_KEY&&e.newValue&&!dirty){try{S=load(JSON.parse(e.newValue));afterExternalChange();}catch(_){}}});
+  else if(e.key===LS_KEY&&e.newValue&&!dirty){try{S=load(JSON.parse(e.newValue));afterExternalChange();}catch(e2){console.warn("dati cambiati in un'altra scheda",e2);}}});
 })();
 })();
