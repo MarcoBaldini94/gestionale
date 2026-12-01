@@ -3,7 +3,7 @@
 /* ================= modello dati ================= */
 /* v46: versione dei dati scritta in ogni backup (S.appVer). Una copia dell'app più vecchia di quella che ha salvato
    l'ultimo backup sul PC non lo adotta e non lo sovrascrive (perderebbe i campi nuovi, es. i collegamenti): chiede di ricaricare. */
-const APP_VER=56;
+const APP_VER=58;
 const MESI=["Gennaio","Febbraio","Marzo","Aprile","Maggio","Giugno","Luglio","Agosto","Settembre","Ottobre","Novembre","Dicembre"];
 const FONTI=[["lp","Libera professione","P.IVA forfettario"],["gm","Guardia medica","già tassata dall'ASL"],["ssn","Stipendio SSN","netto in busta"],["sond","Sondaggi","netto"],["spec","Borsa specializzazione","esente"],["ext","Entrate extra (dai conti)","dagli estratti conto"],["altro","Altro",""],["intra","Intramoenia / aggiuntiva","lordo dal cedolino, già nel netto SSN"]];
 const FONTI_Y=Y=>(+Y>=2027?["ssn","intra","sond","ext","altro"]:["lp","gm","ssn","intra","sond","spec","ext","altro"]).map(k=>FONTI.find(f=>f[0]===k));
@@ -76,21 +76,21 @@ function sanitize(s){
   o.prev={entrate:num(s.prev&&s.prev.entrate),spese:num(s.prev&&s.prev.spese),inv:num(s.prev&&s.prev.inv)};
   o.gen=(Array.isArray(s.gen)?s.gen:[]).filter(x=>typeof x==="string");
   o.fondoMov=(Array.isArray(s.fondoMov)?s.fondoMov:[]).filter(t=>t&&typeof t==="object").map(t=>({id:str(t.id)||uid(),data:/^\d{4}-\d{2}-\d{2}$/.test(t.data)?t.data:"",tipo:t.tipo==="riscatto"?"riscatto":"acquisto",importo:num(t.importo),nota:str(t.nota),...(t.ext?{ext:str(t.ext)}:{})}));
-  o.vincolato={fineco:(Array.isArray(s.vincolato&&s.vincolato.fineco)?s.vincolato.fineco:[]).filter(r=>r&&/^\d{4}-\d{2}$/.test(r.da||"")&&num(r.importo)!=null&&r.importo>=0).map(r=>({da:r.da,importo:r.importo})).sort((a,b)=>a.da.localeCompare(b.da))};o.patEstr=(Array.isArray(s.patEstr)?s.patEstr:[]).filter(x=>/^\d{4}-\d{2}$/.test(x)).slice(-240);o.patEstrF=(Array.isArray(s.patEstrF)?s.patEstrF:[]).filter(x=>/^\d{4}-\d{2}$/.test(x)).slice(-240);o.patEstrI=(Array.isArray(s.patEstrI)?s.patEstrI:[]).filter(x=>/^\d{4}-\d{2}$/.test(x)).slice(-240);
+  o.vincolato={fineco:(Array.isArray(s.vincolato&&s.vincolato.fineco)?s.vincolato.fineco:[]).filter(r=>r&&/^\d{4}-\d{2}$/.test(r.da||"")&&num(r.importo)!=null&&r.importo>=0).map(r=>r.auto===true?{da:r.da,importo:r.importo,auto:true}:{da:r.da,importo:r.importo}).sort((a,b)=>a.da.localeCompare(b.da))};o.patEstr=(Array.isArray(s.patEstr)?s.patEstr:[]).filter(x=>/^\d{4}-\d{2}$/.test(x)).slice(-240);o.patEstrF=(Array.isArray(s.patEstrF)?s.patEstrF:[]).filter(x=>/^\d{4}-\d{2}$/.test(x)).slice(-240);o.patEstrI=(Array.isArray(s.patEstrI)?s.patEstrI:[]).filter(x=>/^\d{4}-\d{2}$/.test(x)).slice(-240);
   o.link=(Array.isArray(s.link)?s.link:[]).filter(l=>l&&typeof l==="object"&&typeof l.m==="string"&&["s","e","x"].includes(l.k)&&/^\d{4}-\d{2}-\d{2}$/.test(l.d||"")).map(l=>({m:l.m.slice(0,24),k:l.k,r:str(l.r).slice(0,40),d:l.d,i:num(l.i)??0,c:str(l.c).slice(0,20),t:str(l.t).slice(0,60)})).slice(-3000);
   o.linkMem={};if(s.linkMem&&typeof s.linkMem==="object")Object.entries(s.linkMem).forEach(([k,v])=>{if(k.length<=160&&v&&["s","e"].includes(v.k))o.linkMem[k]={k:v.k,r:str(v.r).slice(0,40)};});
   o.sondCanali={};if(s.sondCanali&&typeof s.sondCanali==="object")Object.entries(s.sondCanali).forEach(([k,v])=>{if(/^[a-z0-9_-]{1,48}$/.test(k)&&["banca","paypal","amazon"].includes(v))o.sondCanali[k]=v;});
   o.movAbbNo=Array.isArray(s.movAbbNo)?[...new Set(s.movAbbNo.filter(x=>typeof x==="string"))].slice(-500):[];
   o.movNote={};if(s.movNote&&typeof s.movNote==="object")Object.entries(s.movNote).slice(0,2000).forEach(([k,v])=>{const t=str(v).trim().slice(0,140);if(k.length<=40&&t)o.movNote[k]=t;});
   const dOk=x=>/^\d{4}-\d{2}-\d{2}$/.test(x||"");
-  o.prestiti=(Array.isArray(s.prestiti)?s.prestiti:[]).filter(p=>p&&typeof p==="object"&&dOk(p.data)&&num(p.importo)>0).map(p=>({id:str(p.id)||uid(),chi:str(p.chi).slice(0,60),data:p.data,importo:Math.round(num(p.importo)*100)/100,nota:str(p.nota).slice(0,140),mov:str(p.mov).slice(0,40),
+  o.prestiti=(Array.isArray(s.prestiti)?s.prestiti:[]).filter(p=>p&&typeof p==="object"&&dOk(p.data)&&num(p.importo)>0).map(p=>({id:str(p.id)||uid(),chi:str(p.chi).slice(0,60),data:p.data,importo:Math.round(num(p.importo)*100)/100,nota:str(p.nota).slice(0,140),movs:[...new Set([...(Array.isArray(p.movs)?p.movs:[]),p.mov].filter(x=>typeof x==="string"&&x).map(x=>x.slice(0,40)))].slice(0,20),
    rest:(Array.isArray(p.rest)?p.rest:[]).filter(r=>r&&dOk(r.data)&&num(r.importo)>0).map(r=>({id:str(r.id)||uid(),data:r.data,importo:Math.round(num(r.importo)*100)/100,mov:str(r.mov).slice(0,40)})),
    no:(Array.isArray(p.no)?p.no:[]).filter(x=>typeof x==="string").slice(-200)}));
   o.straordNoMedia=s.straordNoMedia!==false;
   o.aggCert={};if(s.aggCert&&typeof s.aggCert==="object")Object.entries(s.aggCert).forEach(([k,v])=>{const x=num(v);if(/^\d{4}-\d{2}$/.test(k)&&x!=null&&x>=0&&x<=300)o.aggCert[k]=x;});
   o.turni={};if(s.turni&&typeof s.turni==="object")Object.keys(s.turni).filter(k=>dOk(k)).sort().slice(-1500).forEach(k=>{const v=s.turni[k];if(!v||typeof v!=="object")return;const t={};
-   ["n","f","fe","rc"].forEach(f=>{if(v[f])t[f]=1;});const a=num(v.a);if(a!=null&&a>0&&a<=24)t.a=Math.round(a*100)/100;if(Object.keys(t).length){if(v.c)t.c=1;o.turni[k]=t;}});
-  o.calMap={};if(s.calMap&&typeof s.calMap==="object")Object.entries(s.calMap).slice(0,300).forEach(([k,v])=>{if(k&&k.length<=80&&["n","f","a","fe","rc"].includes(v))o.calMap[k]=v;});
+   ["n","f","fe","rc"].forEach(f=>{if(v[f])t[f]=1;});const a=num(v.a);if(a!=null&&a>0&&a<=24)t.a=Math.round(a*100)/100;const tr=typeof v.tr==="string"?v.tr.trim().slice(0,60):"";if(tr)t.tr=tr;if(Object.keys(t).length){if(v.c)t.c=1;o.turni[k]=t;}});
+  o.calMap={};if(s.calMap&&typeof s.calMap==="object")Object.entries(s.calMap).slice(0,300).forEach(([k,v])=>{if(k&&k.length<=80&&["n","f","a","fe","rc","tr"].includes(v))o.calMap[k]=v;});
   o.movCond=Array.isArray(s.movCond)?s.movCond.filter(k=>["casa","spesa","svago","viaggi","carburante","vita","straord"].includes(k)):["spesa","svago"];
   o.ricorrenti=(Array.isArray(s.ricorrenti)?s.ricorrenti:[]).filter(t=>t&&typeof t==="object").map(t=>({id:str(t.id)||uid(),voce:str(t.voce),
     mese:Math.min(12,Math.max(1,num(t.mese)??1)),importo:num(t.importo),variabile:t.variabile===true,esclusi:(Array.isArray(t.esclusi)?t.esclusi:[]).filter(y=>typeof y==="number"||/^\d{4}-\d{2}$/.test(y)),
@@ -550,8 +550,8 @@ V.patrimonio=()=>{
  const body={
   liq:()=>`<div class="box"><h3>Saldi dei conti mese per mese</h3><p class="note">Saldo all'ultimo giorno del mese. Dai mesi con estratto conto i saldi si riempiono da soli («estratto»): Revolut = conto + deposito; Fineco = conto + conto deposito vincolato qui sotto. Fineco si ricava per ogni mese coperto da un estratto, anche se il file copre più mesi o finisce a metà mese (saldo finale del file meno i movimenti successivi).</p>
    <details class="more" ${(S.vincolato.fineco||[]).length?"":"open"}><summary>Conto deposito vincolato Fineco${(S.vincolato.fineco||[]).length?" · ora "+fmt(vincAt("9999-12")):""}</summary>
-    <p class="note">Non compare nell'estratto: va sommato al conto. Indica l'importo e da quale mese vale; se cambia (rinnovo con importo diverso, scadenza senza rinnovo = 0) aggiungi una variazione: i mesi precedenti non cambiano.</p>
-    <div class="vinc">${(S.vincolato.fineco||[]).map((r,i)=>`<div class="vinc-r"><span>dal ${MESE_L(r.da).toLowerCase()}</span><b>${fmt(r.importo)}</b><button class="icon-btn" data-act="vinc-del" data-vi="${i}" aria-label="Togli" ${READONLY?"disabled":""}>×</button></div>`).join("")}
+    <p class="note">Non compare nell'estratto: va sommato al conto. Indica l'importo e da quale mese vale; se cambia (rinnovo con importo diverso, scadenza senza rinnovo = 0) la variazione si aggiunge da sola quando l'estratto Fineco contiene l'accredito alla scadenza o una nuova sottoscrizione («dall'estratto»); per correggerla inserisci tu il valore di quel mese. I mesi precedenti non cambiano.</p>
+    <div class="vinc">${(S.vincolato.fineco||[]).map((r,i)=>`<div class="vinc-r"><span>dal ${MESE_L(r.da).toLowerCase()}${r.auto?' <small class="muted">dall\'estratto</small>':""}</span><b>${fmt(r.importo)}</b><button class="icon-btn" data-act="vinc-del" data-vi="${i}" aria-label="Togli" ${READONLY?"disabled":""}>×</button></div>`).join("")}
     ${READONLY?"":`<div class="vinc-f"><input class="in" type="month" id="vinc-da" value="${(S.patEstr||[])[0]||new Date().toLocaleDateString("sv-SE").slice(0,7)}" aria-label="Dal mese"><input class="in" id="vinc-v" inputmode="decimal" placeholder="Importo €" aria-label="Importo"><button class="btn sm" data-act="vinc-add">Aggiungi</button></div>`}</div></details>
    ${!(S.vincolato.fineco||[]).length&&(S.patEstr||[]).length?`<p class="note neg">Indica il vincolato (anche 0) per far riempire Fineco dagli estratti.</p>`:vincWarn()}
    ${tbl(["Fineco","Revolut","Totale","Variazione"],i=>[estCell(Y,i,"fineco",B(i)+".fineco"),estCell(Y,i,"revolut",B(i)+".revolut"),out(`${o}.D.${i}`,"eur","b zd"),out(`${o}.E.${i}`,"sign","zd")])}</div>
@@ -775,10 +775,22 @@ function strBox(Y){const d=movLoad();if(!d)return "";const AB=movAbb(),PR=movPre
    Il prestito non è una spesa e le restituzioni non sono entrate: i movimenti collegati escono dai conteggi per
    categoria (come gli abbinamenti rimborso ↔ acquisto) e il surplus del mese tiene conto della variazione del credito
    (risp = Δ liquidità + investito + Δ crediti). In Patrimonio il residuo compare come «Prestiti da incassare». */
-function movPrest(){const M=memo();if(M.prest)return M.prest;const o={};(S.prestiti||[]).forEach(p=>{if(p.mov)o[p.mov]={p:p.id,t:"dato",chi:p.chi};(p.rest||[]).forEach(r=>{if(r.mov)o[r.mov]={p:p.id,t:"rest",chi:p.chi};});});M.prest=o;return o;}
+function movPrest(){const M=memo();if(M.prest)return M.prest;const o={};(S.prestiti||[]).forEach(p=>{(p.movs||[]).forEach(id=>{o[id]={p:p.id,t:"dato",chi:p.chi};});(p.rest||[]).forEach(r=>{if(r.mov)o[r.mov]={p:p.id,t:"rest",chi:p.chi};});});M.prest=o;return o;}
 const prRes=p=>Math.max(p.importo-sum((p.rest||[]).map(r=>r.importo)),0);
 const prTok=p=>String(p.chi||"").toLowerCase().split(/[^a-zà-ù0-9]+/).filter(w=>w.length>=3);
 let PR_OPEN=null,PR_BOX=false,SP_OPEN=false,SC_OPEN=false;
+/* v76 (caso di Marco: prestito dato in contanti con tre prelievi su due conti): un prestito può avere più uscite
+   collegate (p.movs). prManca = quanto resta da collegare; prParte = il movimento può essere una parte del prestito
+   (uscita libera, a ±10 giorni, non oltre il mancante + PR_TOL per la commissione di un prelievo); prCombo = gruppo di
+   uscite (prelievi o movimenti ancora da classificare) che insieme fanno il mancante. */
+const PR_TOL=15;
+const prColl=(p,mv)=>sum((p.movs||[]).map(id=>{const m=mv.find(x=>x.id===id);return m?-m.importo:0;}));
+const prManca=(p,mv)=>(p.movs||[]).length&&(p.movs||[]).every(id=>!mv.find(x=>x.id===id))?0:Math.max(p.importo-prColl(p,mv),0);
+const prParte=(p,m,mv)=>m.importo<0&&!(p.no||[]).includes(m.id)&&Math.abs(dDiff(m.data,p.data))<=10&&prManca(p,mv)>1&&-m.importo<=prManca(p,mv)+PR_TOL;
+function prCombo(p,pool,manca){const L=pool.slice().sort((a,b)=>a.importo-b.importo).slice(0,12);let best=null;
+ for(let k=1;k<(1<<L.length);k++){let t=0,n=0;for(let i=0;i<L.length;i++)if(k>>i&1){t-=L[i].importo;n++;}
+  const d=t-manca;if(d<-1||d>PR_TOL)continue;if(!best||Math.abs(d)<Math.abs(best.d)-0.005||(Math.abs(Math.abs(d)-Math.abs(best.d))<=0.005&&n<best.n))best={k,d,n};}
+ return best?L.filter((m,i)=>best.k>>i&1).sort((a,b)=>a.data.localeCompare(b.data)):null;}
 /* v52: un prestito è «attivo» dal mese in cui è dato fino al mese in cui è restituito tutto (incluso): solo in quei mesi
    compare come barra orizzontale nel Resoconto (restituito / totale, in euro e %). */
 const prRestAt=(p,ym)=>sum((p.rest||[]).filter(r=>r.data.slice(0,7)<=ym).map(r=>r.importo));
@@ -794,10 +806,16 @@ function prestBox(ym){const d=movLoad(),mv=d?d.movimenti:[],AB=movAbb(),PR=movPr
  const one=p=>{const res=prRes(p),rest=sum((p.rest||[]).map(r=>r.importo)),tk=prTok(p),no=new Set(p.no||[]);
   const mvOf=id=>mv.find(m=>m.id===id);
   const mvTxt=m=>m?`${dIt(m.data).slice(0,5)} · ${esc(m.conto)} · ${esc(m.descr||m.tipo)}`:"";
-  const out=p.mov?(()=>{const m=mvOf(p.mov);return `<p class="pr-l">Uscita collegata: ${m?mvTxt(m)+" "+fmt(m.importo,"sign"):"movimento non più negli estratti"} <button class="lnk" data-act="pr-movx" data-p="${p.id}">scollega</button></p>`;})()
-   :(()=>{const c=mv.filter(m=>m.importo<0&&!used(m)&&!no.has(m.id)&&Math.abs(-m.importo-p.importo)<=1&&Math.abs(dDiff(m.data,p.data))<=10);
-    return c.length?c.map(m=>`<p class="pr-l pr-prop">È questo il bonifico del prestito? ${mvTxt(m)} <b>${fmt(m.importo,"sign")}</b> <button class="btn sm" data-act="pr-mov" data-p="${p.id}" data-m="${m.id}">Sì, collega</button> <button class="lnk" data-act="pr-no" data-p="${p.id}" data-m="${m.id}">no</button></p>`).join("")
-     :`<p class="note">Quando l'estratto conto con il bonifico del prestito sarà sul PC, comparirà qui da collegare (così non conta come spesa).</p>`;})();
+  const out=(()=>{const coll=(p.movs||[]).map(id=>({id,m:mvOf(id)})),manca=prManca(p,mv);
+    let h=coll.map(x=>`<p class="pr-l">Uscita collegata: ${x.m?mvTxt(x.m)+" "+fmt(x.m.importo,"sign"):"movimento non più negli estratti"} <button class="lnk" data-act="pr-movx" data-p="${p.id}" data-m="${x.id}">scollega</button></p>`).join("");
+    if(coll.length>1)h+=`<p class="pr-l"><small class="muted">Collegati ${fmt(prColl(p,mv))} su ${fmt(p.importo)}${manca>1?" · mancano "+fmt(manca):""}</small></p>`;
+    if(manca<=1)return h;
+    const c=mv.filter(m=>!used(m)&&prParte(p,m,mv)),ex=c.filter(m=>Math.abs(-m.importo-manca)<=1);
+    if(ex.length)return h+ex.map(m=>`<p class="pr-l pr-prop">È questo ${coll.length?"il resto":"il bonifico"} del prestito? ${mvTxt(m)} <b>${fmt(m.importo,"sign")}</b> <button class="btn sm" data-act="pr-mov" data-p="${p.id}" data-m="${m.id}">Sì, collega</button> <button class="lnk" data-act="pr-no" data-p="${p.id}" data-m="${m.id}">no</button></p>`).join("");
+    const pool=c.filter(m=>!m.cat||m.rivedere||/preliev/i.test((m.tipo||"")+" "+(m.descr||""))),G=prCombo(p,pool,manca);
+    if(G)return h+`<div class="pr-props"><p class="pr-l"><b>Il prestito è uscito in più volte?</b> <small class="muted">${G.length} movimenti, in tutto ${fmt(sum(G.map(m=>-m.importo)))}${sum(G.map(m=>-m.importo))-manca>0.5?" (la differenza, es. la commissione di un prelievo, resta tra le spese del mese)":""}</small></p>${G.map(m=>`<p class="pr-l">${mvTxt(m)} <b>${fmt(m.importo,"sign")}</b></p>`).join("")}<p class="pr-l pr-prop"><button class="btn sm" data-act="pr-mov" data-p="${p.id}" data-m="${G.map(m=>m.id).join(",")}">Sì, collega tutti</button> <button class="lnk" data-act="pr-no" data-p="${p.id}" data-m="${G.map(m=>m.id).join(",")}">no</button></p></div>`;
+    if(pool.length)return h+`<div class="pr-props"><p class="pr-l"><b>Fa parte del prestito?</b> <small class="muted">collega le uscite una per una</small></p>${pool.map(m=>`<p class="pr-l pr-prop">${mvTxt(m)} <b>${fmt(m.importo,"sign")}</b> <button class="btn sm" data-act="pr-mov" data-p="${p.id}" data-m="${m.id}">Sì, è una parte</button> <button class="lnk" data-act="pr-no" data-p="${p.id}" data-m="${m.id}">no</button></p>`).join("")}</div>`;
+    return h+(coll.length?"":`<p class="note">Quando l'estratto conto con l'uscita del prestito (bonifico o prelievi) sarà sul PC, comparirà qui da collegare (così non conta come spesa). Se è uscito in più volte puoi collegare ogni movimento dal suo menu.</p>`);})();
   const props=res>0.005&&tk.length?mv.filter(m=>m.importo>0&&m.data>=p.data&&!used(m)&&!no.has(m.id)&&!["stipendio","giro","invest","escl"].includes(m.cat||"")&&m.importo<=res+0.5&&tk.some(w=>(String(m.descr||"")+" "+String(m.dett||"")).toLowerCase().includes(w))):[];
   return `<div class="pr-c"><div class="pr-h"><b>${esc(p.chi)}</b> <small class="muted">${dIt(p.data)}${p.nota?" · "+esc(p.nota):""}</small><span class="pr-v">${fmt(p.importo)}</span></div>
    <div class="pr-bar" title="Restituito ${fmt(rest)} su ${fmt(p.importo)}"><i style="width:${p.importo>0?Math.min(100,rest/p.importo*100).toFixed(1):0}%"></i></div>
@@ -1305,7 +1323,7 @@ view.addEventListener("click",e=>{const b=e.target.closest("[data-act='vinc-add'
  if(b.dataset.act==="vinc-del")L.splice(+b.dataset.vi,1);
  else{const da=(document.getElementById("vinc-da")||{}).value||"",p=parseIt((document.getElementById("vinc-v")||{}).value||"");
   if(!/^\d{4}-\d{2}$/.test(da)||!p.ok||p.v==null||p.v<0){const f=document.getElementById(/^\d{4}-\d{2}$/.test(da)?"vinc-v":"vinc-da");if(f)f.focus();return;}
-  const j=L.findIndex(r=>r.da===da);if(j>=0)L[j].importo=p.v;else L.push({da,importo:p.v});L.sort((a,c)=>a.da.localeCompare(c.da));}
+  const j=L.findIndex(r=>r.da===da);if(j>=0)L[j]={da,importo:p.v};else L.push({da,importo:p.v});L.sort((a,c)=>a.da.localeCompare(c.da));}
  applyEstrSaldi();scheduleSave();render();});
 view.addEventListener("focusout",e=>{const el=e.target;if(el.dataset&&el.dataset.k==="cell"&&!el.classList.contains("bad")){const e2=cellEntries(+el.dataset.y,+el.dataset.m,el.dataset.f);el.value=e2.length?showIn(sum(e2.map(i=>S.registro[i].importo)),"num"):"";}if(el.dataset&&el.dataset.i&&["num","pct","int","dec"].includes(el.dataset.k)&&!el.classList.contains("bad"))el.value=showIn(getP(S,el.dataset.i),el.dataset.k);});
 view.addEventListener("click",e=>{
@@ -2018,15 +2036,18 @@ V["lv-pag"]=()=>compensiPage();
    fe:1 ferie, rc:1 recupero ore}}. Serve a stimare ore e compensi PRIMA del cartellino (che arriva a fine mese e viene
    pagato due mesi dopo) e a confrontarli poi con quanto timbrato. Ore medie per notte/festiva/giornata di aggiuntiva
    ricavate dai cartellini letti (12 h / 12 h / 4 h se non ce ne sono). */
-const TU_K=[["n","Notte","lv-n"],["f","Festiva","lv-f"],["a","Aggiuntiva","lv-a"],["fe","Ferie","lv-fe"],["rc","Recupero",""]];
-const TU_S={n:"N",f:"F",a:"A",fe:"Fe",rc:"R"};
-let TU_M=null,TU_T="n",TU_H=null;
+const TU_K=[["n","Notte","lv-n"],["f","Festiva","lv-f"],["a","Aggiuntiva","lv-a"],["fe","Ferie","lv-fe"],["rc","Recupero",""],["tr","Turno",""]];
+/* v75: tr = turno ordinario (corsia, ambulatorio, EEG…): un'etichetta libera, solo da vedere nel calendario; non entra
+   in ore, compensi, confronto col cartellino. */
+const TU_S={n:"N",f:"F",a:"A",fe:"Fe",rc:"R",tr:"T"};
+let TU_M=null,TU_T="n",TU_H=null,TU_L="Turno";
+const tuTag=(k,t)=>k==="tr"?esc(t.tr):TU_S[k]+(k==="a"?" "+hmF(t.a):"");
 const q25=v=>Math.round(v*4)/4;
 function turniOre(){const L=S.cart?S.cart.lista:[],sm=f=>sum(L.map(f));
  const nN=sm(c=>c.notti.length),nF=sm(c=>c.festive.length),nA=sm(c=>c.aggGiorni.length);
  return{hN:nN?q25(sm(c=>c.tz.notte.mese)/nN/60):12,hF:nF?q25(sm(c=>c.tz.fest.mese)/nF/60):12,hA:nA?q25(sm(c=>c.agg)/nA/60):4,daCart:nN+nF+nA>0};}
 function pianoMese(ym){const H=turniOre(),o={ym,n:0,f:0,a:0,fe:[],rc:[],giorni:0};
- Object.keys(S.turni||{}).filter(k=>k.startsWith(ym)).forEach(k=>{const t=S.turni[k],g=+k.slice(8);o.giorni++;
+ o.tr=0;Object.keys(S.turni||{}).filter(k=>k.startsWith(ym)).forEach(k=>{const t=S.turni[k],g=+k.slice(8);o.giorni++;if(t.tr)o.tr++;
   if(t.n)o.n++;if(t.f)o.f++;if(t.a)o.a+=t.a;if(t.fe)o.fe.push(g);if(t.rc)o.rc.push(g);});
  o.oreN=o.n*H.hN;o.oreF=o.f*H.hF;o.oreG=o.oreN+o.oreF;o.lav=o.n+o.f+o.a>0;return o;}
 /* compenso stimato di un mese di piano: lordo alla tariffa dell'ultimo cedolino, netto come in proj() */
@@ -2050,20 +2071,22 @@ V.turni=()=>{const H=turniOre();if(!TU_M)TU_M=TODAY.slice(0,7);if(TU_H==null)TU_
  for(let g=1;g<=dim;g++){const d=`${ym}-${p2(g)}`,t=(S.turni||{})[d]||{},fest=festivo(new Date(Y,M-1,g));let tags="",diff=false,lab=`${g} ${MESI[M-1].toLowerCase()}`;
   if(cart){const dg=byG[g]||{},am=cart.aggGiorni.includes(g)?sum((dg.c||[]).filter(z=>z[0]==="000038").map(z=>z[1]||0)):0;
    const r={n:cart.notti.includes(g),f:cart.festive.includes(g),a:am>0,fe:cart.ferieGiorni.includes(g),rc:cart.recGiorni.includes(g)};
-   TU_K.forEach(([k,l])=>{if(r[k]){tags+=`<i class="tu-t tu-${k}">${TU_S[k]}${k==="a"?" "+hm(am):""}</i>`;lab+=", "+l.toLowerCase();}
+   TU_K.filter(([k])=>k!=="tr").forEach(([k,l])=>{if(r[k]){tags+=`<i class="tu-t tu-${k}">${TU_S[k]}${k==="a"?" "+hm(am):""}</i>`;lab+=", "+l.toLowerCase();}
     else if(t[k]){tags+=`<i class="tu-t tu-${k} tu-pl" title="nel piano, non nel cartellino">${TU_S[k]}</i>`;lab+=", "+l.toLowerCase()+" solo nel piano";}});
+   if(t.tr){tags+=`<i class="tu-t tu-tr">${esc(t.tr)}</i>`;lab+=", "+t.tr;}
    if(dg.tc)tags+=`<small class="tu-o">${hm(dg.tc)}</small>`;
    diff=p.giorni>0&&((!!t.n!==r.n)||(!!t.f!==r.f)||(!!t.fe!==r.fe));if(diff){nDiff++;lab+=", diverso dal piano";}}
-  else{tags=TU_K.filter(([k])=>t[k]).map(([k])=>`<i class="tu-t tu-${k}">${TU_S[k]}${k==="a"?" "+hmF(t.a):""}</i>`).join("");
-   lab+=TU_K.filter(([k])=>t[k]).map(([k,l])=>", "+l.toLowerCase()+(k==="a"?" "+hmF(t.a)+" ore":"")).join("");}
+  else{tags=TU_K.filter(([k])=>t[k]).map(([k])=>`<i class="tu-t tu-${k}">${tuTag(k,t)}</i>`).join("");
+   lab+=TU_K.filter(([k])=>t[k]).map(([k,l])=>", "+(k==="tr"?t.tr:l.toLowerCase())+(k==="a"?" "+hmF(t.a)+" ore":"")).join("");}
   cells+=`<button class="tu-c${fest?" tu-fest":""}${d===TODAY?" tu-oggi":""}${diff?" tu-diff":""}${d===TU_R0?" tu-r0":""}${t.c&&!cart?" tu-cal":""}" data-act="tu-day" data-d="${d}" aria-label="${esc(lab)}" ${READONLY?"disabled":""}><b>${g}</b>${tags}</button>`;}
  const tool=TU_K.map(([k,l])=>`<button class="tu-tool tu-${k}${TU_T===k?" on":""}" data-act="tu-tool" data-t="${k}" aria-pressed="${TU_T===k}">${l}</button>`).join("")+`<button class="tu-tool tu-x${TU_T==="x"?" on":""}" data-act="tu-tool" data-t="x" aria-pressed="${TU_T==="x"}">Cancella</button>`;
  const tool2=`<button class="tu-tool tu-cw${TU_T==="cw"?" on":""}" data-act="tu-tool" data-t="cw" aria-pressed="${TU_T==="cw"}">Copia settimana</button><button class="tu-tool tu-rg${TU_RNG?" on":""}" data-act="tu-rng" aria-pressed="${TU_RNG}" ${TU_T==="cw"?"disabled":""}>Più giorni</button>`;
  const hint=TU_T==="cw"?"Tocca un giorno: la sua settimana (lunedì–domenica) prende i turni della settimana prima, solo nei giorni ancora vuoti."
   :TU_RNG?"Tocca il primo e poi l'ultimo giorno: tutti i giorni in mezzo vengono segnati (per ferie e recupero si saltano sabati, domeniche e festivi; aggiungili a mano se servono)."
+  :TU_T==="tr"?"Turno ordinario (corsia, ambulatorio, EEG…): scrivi il nome e tocca i giorni. Serve solo a vederlo nel calendario, non cambia ore e compensi."
   :"Scegli cosa segnare, poi tocca i giorni (un secondo tocco lo toglie). La notte va sul giorno in cui inizia.";
  const nm=v=>fN.format(v);
- const riep=`<dl class="kv">${kv(`Notti di guardia <small>× ${nm(H.hN)} h</small>`,`${p.n} · ${hmF(p.oreN)} h`)}${kv(`Guardie festive diurne <small>× ${nm(H.hF)} h</small>`,`${p.f} · ${hmF(p.oreF)} h`)}${kv("Attività aggiuntiva",hmF(p.a)+" h")}${kv("Ferie",p.fe.length?nGg(p.fe.length):"—")}${kv("Recupero ore",p.rc.length?nGg(p.rc.length):"—")}</dl>`;
+ const riep=`<dl class="kv">${kv(`Notti di guardia <small>× ${nm(H.hN)} h</small>`,`${p.n} · ${hmF(p.oreN)} h`)}${kv(`Guardie festive diurne <small>× ${nm(H.hF)} h</small>`,`${p.f} · ${hmF(p.oreF)} h`)}${kv("Attività aggiuntiva",hmF(p.a)+" h")}${kv("Ferie",p.fe.length?nGg(p.fe.length):"—")}${kv("Recupero ore",p.rc.length?nGg(p.rc.length):"—")}${p.tr?kv("Turni ordinari <small>non cambiano ore e compensi</small>",nGg(p.tr)):""}</dl>`;
  const soldi=p.lav?`<dl class="kv">${$.gL!=null&&p.oreG>0?kv("Guardie <small>lordo "+fmt($.gL)+"</small>",`<span class="nt-ent">${fmt($.gN)}</span>`):""}${$.aL!=null&&p.a>0?kv("Aggiuntiva <small>lordo "+fmt($.aL)+"</small>",`<span class="nt-ent">${fmt($.aN)}</span>`):""}
    ${$.netto!=null?kv(`Netto stimato <small>con il cedolino di ${MESE_L($.pag).toLowerCase()}</small>`,`<b class="nt-ent">${fmt($.netto)}</b>`,"strong"):""}</dl>
    ${$.tG==null||$.tA==null?`<p class="note">Manca la tariffa ${$.tG==null&&$.tA==null?"di guardia e aggiuntiva":$.tG==null?"di guardia":"dell'aggiuntiva"} (si legge da un cedolino che la riporta).</p>`:""}`:`<p class="muted">Nessuna guardia o aggiuntiva nel piano di questo mese.</p>`;
@@ -2081,12 +2104,12 @@ V.turni=()=>{const H=turniOre();if(!TU_M)TU_M=TODAY.slice(0,7);if(TU_H==null)TU_
  <div class="sheet-h"><h2>Calendario</h2><p>Un mese alla volta: i turni che hai in programma e, quando il cartellino arriva, quelli timbrati. Dal piano si ricavano subito ore e compensi stimati, senza aspettare il cartellino.</p></div>
  <div class="box tu-box">
   <div class="tu-nav"><button class="btn ghost sm" data-act="tu-m" data-d="-1" aria-label="Mese prima">‹</button><h3>${MESE_L(ym)} <small>${cart?`cartellino letto${cart.provvisorio?" (provvisorio)":""}${nDiff?` · ${nDiff} ${nDiff===1?"giorno diverso":"giorni diversi"} dal piano`:""}`:p.giorni?`piano · ${p.giorni} ${p.giorni===1?"giorno segnato":"giorni segnati"}`:"piano vuoto"}</small></h3><button class="btn ghost sm" data-act="tu-m" data-d="1" aria-label="Mese dopo">›</button></div>
-  <div class="tu-tools" role="toolbar" aria-label="Cosa segnare nel piano">${tool}<label class="tu-h" ${TU_T==="a"?"":"hidden"}>ore <input class="in" id="tu-h" inputmode="decimal" value="${nm(TU_H)}" aria-label="Ore di aggiuntiva per giorno"></label></div>
+  <div class="tu-tools" role="toolbar" aria-label="Cosa segnare nel piano">${tool}<label class="tu-h" ${TU_T==="a"?"":"hidden"}>ore <input class="in" id="tu-h" inputmode="decimal" value="${nm(TU_H)}" aria-label="Ore di aggiuntiva per giorno"></label><label class="tu-h tu-lb" ${TU_T==="tr"?"":"hidden"}>nome <input class="in" id="tu-l" maxlength="40" value="${esc(TU_L)}" aria-label="Nome del turno"></label></div>
   <div class="tu-tools tu-tools2" role="toolbar" aria-label="Inserimento rapido">${tool2}</div>
   <p class="note tu-hint">${hint}${cart?" In questo mese i giorni mostrano il cartellino: le modifiche cambiano il piano (voci tratteggiate).":""}</p>
   ${TU_MSG?`<p class="note tu-msg" role="status">${esc(TU_MSG)}</p>`:""}
   <div class="tu-g">${TU_DOW.map((d,i)=>`<span class="tu-dw${i>4?" tu-fest":""}">${d}</span>`).join("")}${cells}</div>
-  ${cart?`<p class="note">N notte (sul giorno in cui inizia), F guardia festiva, A aggiuntiva, Fe ferie, R recupero; in basso le ore del giorno. Tratteggio = nel piano ma non nel cartellino, o giorno diverso dal piano. <a href="#presenze" data-act="go" data-tab="presenze">Timbrature del mese</a></p>`:""}
+  ${cart?`<p class="note">N notte (sul giorno in cui inizia), F guardia festiva, A aggiuntiva, Fe ferie, R recupero, per esteso i turni ordinari; in basso le ore del giorno. Tratteggio = nel piano ma non nel cartellino, o giorno diverso dal piano. <a href="#presenze" data-act="go" data-tab="presenze">Timbrature del mese</a></p>`:""}
   <div class="actions">${READONLY?"":`<button class="lnk" data-act="tu-clear" ${p.giorni?"":"disabled"}>svuota il piano del mese</button>`}<button class="btn ghost sm" data-act="tu-ics" ${fut?"":"disabled"}>Esporta nel calendario del telefono (.ics)</button></div>
  </div>
  <div class="grid tu-sum"><div class="box"><h3>Ore del piano</h3>${riep}<p class="note">Ore medie per notte, festiva e giornata di aggiuntiva ${H.daCart?"dai cartellini letti":"predefinite (12 h, 12 h, 4 h): diventano le tue medie quando ci sono cartellini"}.</p></div>
@@ -2099,7 +2122,7 @@ V.turni=()=>{const H=turniOre();if(!TU_M)TU_M=TODAY.slice(0,7);if(TU_H==null)TU_
    leggere l'indirizzo segreto iCal di Google (niente CORS), quindi lo legge l'Hub sul PC (indirizzo in hub_config.json,
    mai nell'app né nel repository) e pubblica GET /api/calendario/eventi → {aggiornato, eventi:[{t titolo, da, a (ultimo
    giorno compreso), ore (durata se a orario), g giornata intera}]}: solo titoli e date, niente descrizioni o luoghi.
-   S.calMap {titolo normalizzato: n|f|a|fe|rc} dice quali titoli sono turni. applyCal() riscrive nel piano SOLO i giorni
+   S.calMap {titolo normalizzato: n|f|a|fe|rc|tr} dice quali titoli sono turni. applyCal() riscrive nel piano SOLO i giorni
    da oggi in poi nati dal calendario (S.turni[d].c = 1): un giorno segnato o corretto a mano non viene toccato, e un
    evento tolto dal calendario sparisce anche dal piano. Gli eventi stanno in localStorage (non nei backup). */
 const CAL_KEY="gestionale-calendario",CAL_STATE_KEY="bilancio-cal-stato";
@@ -2110,7 +2133,7 @@ const calKey=t=>String(t||"").trim().toLowerCase().replace(/\s+/g," ").slice(0,8
 function calClean(r){if(!r||typeof r!=="object"||!Array.isArray(r.eventi))return null;
  return{agg:str(r.aggiornato),eventi:r.eventi.filter(e=>e&&typeof e.t==="string"&&e.t.trim()&&dOk(e.da)).slice(0,5000).map(e=>({t:e.t.trim().slice(0,80),da:e.da,a:dOk(e.a)&&e.a>=e.da?e.a:e.da,ore:num(e.ore),g:e.g===true}))};}
 function calLoad(){if(CAL)return CAL;try{CAL=calClean(JSON.parse(lsGet(CAL_KEY)||"null"));}catch(e){CAL=null;}return CAL;}
-const calGuess=t=>{const k=calKey(t);return /nott/.test(k)?"n":/festiv/.test(k)?"f":/aggiuntiv|\balpi\b|liste d.attesa/.test(k)?"a":/ferie/.test(k)?"fe":/recuper/.test(k)?"rc":"";};
+const calGuess=t=>{const k=calKey(t);return /nott/.test(k)?"n":/festiv|guardia 12/.test(k)?"f":/aggiuntiv|\balpi\b|liste d.attesa/.test(k)?"a":/ferie/.test(k)?"fe":/recuper/.test(k)?"rc":/corsia|reparto|database|guardia mattina|mattina|pomeriggio|ecodoppler|\bamb\b|ambulator|\beeg\b|open access|da assegnare|\bpfo\b|\bvca\b/.test(k)?"tr":"";};
 function calGiorni(e){const o=[];for(let x=tuD(e.da),f=tuD(e.a),i=0;x<=f&&i<62;i++){o.push(isoD(x));x=new Date(x.getFullYear(),x.getMonth(),x.getDate()+1);}return o;}
 function applyCal(){const d=calLoad();if(!d||READONLY)return false;const M=S.calMap||{};if(!S.turni)S.turni={};
  const prima=JSON.stringify(Object.keys(S.turni).sort().map(k=>[k,S.turni[k]])),lim=isoD(new Date(Date.now()+400*864e5));
@@ -2119,8 +2142,10 @@ function applyCal(){const d=calLoad();if(!d||READONLY)return false;const M=S.cal
   calGiorni(e).forEach(g=>{if(g<TODAY||g>lim)return;if(multi&&(k==="fe"||k==="rc")&&festivo(tuD(g)))return;
    const cur=S.turni[g];if(cur&&!cur.c)return; /* segnato a mano: resta com'è */
    const t=cur||{c:1};
-   if(k==="a")t.a=Math.round((e.ore>0&&e.ore<=24?q25(e.ore):turniOre().hA)*100)/100;else t[k]=1;
-   if(k==="fe"||k==="rc"){["n","f","a",k==="fe"?"rc":"fe"].forEach(x=>delete t[x]);}else{delete t.fe;delete t.rc;}
+   if(k==="a")t.a=Math.round((e.ore>0&&e.ore<=24?q25(e.ore):turniOre().hA)*100)/100;
+   else if(k==="tr"){const nm=e.t.slice(0,40);t.tr=t.tr&&!t.tr.split(" + ").includes(nm)?(t.tr+" + "+nm).slice(0,60):nm;}
+   else t[k]=1;
+   if(k==="fe"||k==="rc"){["n","f","a","tr",k==="fe"?"rc":"fe"].forEach(x=>delete t[x]);}else{delete t.fe;delete t.rc;}
    S.turni[g]=t;});});
  return JSON.stringify(Object.keys(S.turni).sort().map(k=>[k,S.turni[k]]))!==prima;}
 async function calSync(manual){
@@ -2146,7 +2171,7 @@ function calBox(){const d=calLoad(),cs=calState(),M=S.calMap||{},da=isoD(new Dat
   <dl class="kv">${kv("Ultima lettura",cs.err?`<span class="neg">non riuscita</span> <small class="muted">${esc(cs.err)}</small>`:cs.check?fmtWhen(cs.check)+(d?` <small class="muted">${d.eventi.length} eventi</small>`:""):"mai")}</dl>
   ${cs.err&&noRotta?`<p class="note">L'Hub sul PC non ha ancora la lettura del calendario (va aggiunto il modulo <code>calendario_hub.py</code> e l'indirizzo segreto iCal in <code>hub_config.json</code>).</p>`:""}
   ${rows.length?`<div class="cal-l">${rows.map(r=>`<label class="cal-r"><span><b>${esc(r.t)}</b><small>${r.n?`${r.n} ${r.n===1?"evento":"eventi"} in arrivo · il prossimo ${r.next===TODAY?"oggi":"il "+ddIt(r.next)}`:"nessuno in arrivo"}${!M[r.k]&&calGuess(r.t)?` · suggerito: ${TU_K.find(x=>x[0]===calGuess(r.t))[1].toLowerCase()}`:""}</small></span><select class="in sel cal-sel" data-ck="${esc(r.k)}" aria-label="Tipo di turno per «${esc(r.t)}»" ${READONLY?"disabled":""}>${opt(M[r.k]||"")}</select></label>`).join("")}</div>
-   <p class="note">Scegli per ogni nome che tipo di turno è; gli altri eventi del calendario vengono ignorati. Per l'aggiuntiva le ore sono la durata dell'evento (o le tue ore medie se è a giornata intera); ferie e recupero su più giorni saltano sabati, domeniche e festivi.</p>`:d?`<p class="muted">Nessun evento negli ultimi due mesi o in arrivo.</p>`:""}
+   <p class="note">Scegli per ogni nome che tipo di turno è; gli altri eventi del calendario vengono ignorati. «Turno» è il turno ordinario (corsia, ambulatorio, EEG…): compare nel giorno con il suo nome e non cambia ore e compensi. Per l'aggiuntiva le ore sono la durata dell'evento (o le tue ore medie se è a giornata intera); ferie e recupero su più giorni saltano sabati, domeniche e festivi.</p>`:d?`<p class="muted">Nessun evento negli ultimi due mesi o in arrivo.</p>`:""}
  </details>`;}
 view.addEventListener("toggle",e=>{if(e.target.id==="cal-box")CAL_OPEN=e.target.open;},true);
 view.addEventListener("change",e=>{const t=e.target;if(!t.classList||!t.classList.contains("cal-sel")||READONLY)return;
@@ -2156,9 +2181,11 @@ view.addEventListener("change",e=>{const t=e.target;if(!t.classList||!t.classLis
 function aggInizio(){const v=[];(S.cart?S.cart.lista:[]).forEach(c=>c.giorni.forEach(g=>g.t.forEach(([e,,k])=>{const m=hm2m(e);if(k==="a"&&m!=null)v.push(m);})));
  if(!v.length)return 14*60;v.sort((a,b)=>a-b);return Math.round(v[Math.floor(v.length/2)]/15)*15;}
 function tuPut(d,k,mode){if(k==="x"){delete S.turni[d];return;}const t=Object.assign({},(S.turni||{})[d]||{});delete t.c;
- if(k==="a"){const h=TU_H>0&&TU_H<=24?TU_H:turniOre().hA;if(mode==="set"||t.a!==h)t.a=h;else delete t.a;}else if(mode==="set"||!t[k])t[k]=1;else delete t[k];
- if(t[k]&&(k==="fe"||k==="rc")){["n","f","a",k==="fe"?"rc":"fe"].forEach(x=>delete t[x]);}
- else if(t[k]&&["n","f","a"].includes(k)){delete t.fe;delete t.rc;}
+ if(k==="a"){const h=TU_H>0&&TU_H<=24?TU_H:turniOre().hA;if(mode==="set"||t.a!==h)t.a=h;else delete t.a;}
+ else if(k==="tr"){const l=(TU_L||"").trim().slice(0,40)||"Turno";if(mode==="set"||t.tr!==l)t.tr=l;else delete t.tr;}
+ else if(mode==="set"||!t[k])t[k]=1;else delete t[k];
+ if(t[k]&&(k==="fe"||k==="rc")){["n","f","a","tr",k==="fe"?"rc":"fe"].forEach(x=>delete t[x]);}
+ else if(t[k]&&["n","f","a","tr"].includes(k)){delete t.fe;delete t.rc;}
  if(Object.keys(t).length)S.turni[d]=t;else delete S.turni[d];}
 function tuSet(d){if(READONLY)return;const k=TU_T;TU_MSG="";
  if(k==="cw"){const x=tuD(d),mon=new Date(x.getFullYear(),x.getMonth(),x.getDate()-((x.getDay()+6)%7));let n=0;
@@ -2187,7 +2214,8 @@ function tuIcs(){const da=(TU_M||TODAY.slice(0,7))+"-01",ks=Object.keys(S.turni|
   if(t.f)ev(d,"f","Guardia festiva",`DTSTART:${D}T080000`,`DTEND:${D}T200000`);
   if(t.a)ev(d,"a","Attività aggiuntiva",`DTSTART:${D}T${hh(a0)}`,`DTEND:${D}T${hh(Math.min(a0+Math.round(t.a*60),23*60+59))}`);
   if(t.fe)ev(d,"fe","Ferie",g1,g2,true);
-  if(t.rc)ev(d,"rc","Recupero ore",g1,g2,true);});
+  if(t.rc)ev(d,"rc","Recupero ore",g1,g2,true);
+  if(t.tr)ev(d,"tr",t.tr.replace(/[\\;,]/g,"\\$&").replace(/[\r\n]+/g," "),g1,g2);});
  L.push("END:VCALENDAR");
  const blob=new Blob([L.join("\r\n")+"\r\n"],{type:"text/calendar;charset=utf-8"}),u=URL.createObjectURL(blob),l=document.createElement("a");
  l.href=u;l.download="turni-da-"+da.slice(0,7)+".ics";document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);
@@ -2202,7 +2230,7 @@ view.addEventListener("click",e=>{const b=e.target.closest("[data-act^='tu-']");
  else if(a==="tu-calsug"){if(READONLY)return;if(!S.calMap)S.calMap={};const d=calLoad();(d?d.eventi:[]).forEach(ev=>{const k=calKey(ev.t),g=calGuess(ev.t);if(g&&!S.calMap[k])S.calMap[k]=g;});applyCal();scheduleSave();render();}
  else if(a==="tu-m"){TU_M=ymAdd(TU_M||TODAY.slice(0,7),+b.dataset.d);if(!TU_R0)TU_MSG="";render();}
  else if(a==="tu-clear"){const ks=Object.keys(S.turni).filter(k=>k.startsWith(TU_M));if(!ks.length||!confirm(`Togliere i ${ks.length} giorni segnati in ${MESE_L(TU_M).toLowerCase()}?`))return;ks.forEach(k=>delete S.turni[k]);TU_MSG="";scheduleSave();render();}});
-view.addEventListener("change",e=>{if(e.target.id!=="tu-h")return;const v=parseFloat(String(e.target.value).replace(",","."));if(v>0&&v<=24){TU_H=q25(v);e.target.value=fN.format(TU_H);}else e.target.value=fN.format(TU_H);});
+view.addEventListener("change",e=>{if(e.target.id==="tu-l"){TU_L=String(e.target.value||"").trim().slice(0,40)||"Turno";e.target.value=TU_L;return;}if(e.target.id!=="tu-h")return;const v=parseFloat(String(e.target.value).replace(",","."));if(v>0&&v<=24){TU_H=q25(v);e.target.value=fN.format(TU_H);}else e.target.value=fN.format(TU_H);});
 /* ================= v59: orario e riposi (dalle timbrature dei cartellini) =================
    Riferimenti: D.Lgs. 66/2003 art. 4 (durata media ≤ 48 h ogni 7 giorni, straordinari compresi, media su un periodo
    non superiore a 4 mesi), art. 6 (ferie e malattia non contano nella media), art. 7 (11 h di riposo consecutivo ogni
@@ -2369,8 +2397,8 @@ function miniBars(items,o){o=o||{};if(!items.length)return "";const W=300,H=o.h|
 /* mini-calendario del piano turni */
 function miniCal(ym){const Y=+ym.slice(0,4),M=+ym.slice(5),dim=new Date(Y,M,0).getDate(),off=(new Date(Y,M-1,1).getDay()+6)%7;let c="";
  for(let i=0;i<off;i++)c+=`<span class="mc-v"></span>`;
- for(let g=1;g<=dim;g++){const d=`${ym}-${p2(g)}`,t=(S.turni||{})[d]||{},k=t.n?"n":t.f?"f":t.fe?"fe":t.a?"a":t.rc?"rc":"";
-  c+=`<span class="mc-d${k?" tu-"+k:""}${festivo(new Date(Y,M-1,g))?" mc-fe":""}${d===TODAY?" mc-oggi":""}" title="${g}${k?" · "+TU_K.filter(([q])=>t[q]).map(([,l])=>l.toLowerCase()).join(", "):""}">${g}</span>`;}
+ for(let g=1;g<=dim;g++){const d=`${ym}-${p2(g)}`,t=(S.turni||{})[d]||{},k=t.n?"n":t.f?"f":t.fe?"fe":t.a?"a":t.rc?"rc":t.tr?"tr":"";
+  c+=`<span class="mc-d${k?" tu-"+k:""}${festivo(new Date(Y,M-1,g))?" mc-fe":""}${d===TODAY?" mc-oggi":""}" title="${g}${k?" · "+esc(TU_K.filter(([q])=>t[q]).map(([q,l])=>q==="tr"?t.tr:l.toLowerCase()).join(", ")):""}">${g}</span>`;}
  return `<div class="mcal">${TU_DOW.map(d=>`<span class="mc-h">${d}</span>`).join("")}${c}</div>`;}
 const psum=v=>`<span data-psum hidden>${v}</span>`;
 V.lavoro=()=>{const c=S.cart,L=c?c.lista:[];
@@ -2563,7 +2591,21 @@ function finecoFine(d,ym){const fs=(d.file||[]).filter(f=>f.banca==="fineco"&&f.
  const e=ymEnd(ym),nx=ymNext(ym)+"-01",c=fs.filter(f=>f.periodo.a>=e&&f.periodo.da<=nx).sort((a,b)=>a.periodo.a.localeCompare(b.periodo.a))[0];if(!c)return null;
  const dopo=sum(d.movimenti.filter(m=>m.conto==="Fineco"&&!m.carta&&m.data>e&&m.data<=c.periodo.a).map(m=>+m.importo||0));
  return Math.round((c.saldoFinale-dopo)*100)/100;}
-function applyEstrSaldi(){const d=movLoad();if(!d||!Array.isArray(d.quadratura))return false;
+/* v76 (novembre 2026: il vincolato è scaduto senza rinnovo e il capitale risultava due volte, sul conto e nel
+   vincolato → liquidità gonfiata, guadagno del mese enorme e uscite del Resoconto negative, cioè sparite).
+   Il vincolato segue da solo i movimenti CashPark dell'estratto Fineco: a fine mese vale quello di prima, meno il
+   capitale se nel mese c'è l'accredito alla scadenza, più le sottoscrizioni del mese. Se il valore cambia si aggiunge
+   una variazione {da, importo, auto:true}; un mese con una variazione messa a mano non si tocca. */
+function vincAuto(d){const L=S.vincolato.fineco=(S.vincolato&&S.vincolato.fineco)||[];if(!L.length)return false;
+ const cp={};d.movimenti.forEach(m=>{if(m.conto!=="Fineco"||!/cashpark/i.test(m.tipo||""))return;const ym=m.data.slice(0,7),x=cp[ym]=cp[ym]||{acc:false,sot:0};
+  if(/^accr/i.test(m.tipo)&&m.importo>0)x.acc=true;else if(/^sottoscr/i.test(m.tipo)&&m.importo<0)x.sot+=-m.importo;});
+ let ch=false;Object.keys(cp).sort().forEach(ym=>{const j=L.findIndex(r=>r.da===ym);if(j>=0&&!L[j].auto)return;
+  const [y,mm]=ym.split("-").map(Number),pr=mm===1?`${y-1}-12`:`${y}-${String(mm-1).padStart(2,"0")}`,prima=vincAt(pr);if(prima==null)return;
+  const v=Math.round(((cp[ym].acc?0:prima)+cp[ym].sot)*100)/100;
+  if(j>=0){if(Math.abs(v-prima)<0.005){L.splice(j,1);ch=true;}else if(Math.abs(L[j].importo-v)>=0.005){L[j].importo=v;ch=true;}}
+  else if(Math.abs(v-prima)>=0.005){L.push({da:ym,importo:v,auto:true});L.sort((a,b)=>a.da.localeCompare(b.da));ch=true;}});
+ return ch;}
+function applyEstrSaldi(){const d=movLoad();if(!d||!Array.isArray(d.quadratura))return false;const vCh=vincAuto(d);
  const cur=new Date().toLocaleDateString("sv-SE").slice(0,7),last={},per={};
  d.quadratura.slice().sort((a,b)=>a.mese.localeCompare(b.mese)).forEach(q=>{(per[q.mese]=per[q.mese]||{})[q.conto]=q;});
  const nuovo=(d.file||[]).some(f=>f.banca==="fineco"&&"saldoFinale" in f);
@@ -2578,7 +2620,7 @@ function applyEstrSaldi(){const d=movLoad();if(!d||!Array.isArray(d.quadratura))
   if(nuovo){const f=finecoFine(d,ym);if(f!=null)set("fineco",f+vv);}
   else if(per[ym]&&last.Fineco!=null&&!(per[ym].Fineco&&per[ym].Fineco.parziale))set("fineco",last.Fineco+vv);});
  S.patEstr=[...new Set([...(S.patEstr||[]),...cov])].sort();S.patEstrF=[...new Set([...(S.patEstrF||[]),...covF])].sort();
- return JSON.stringify([S.patrimonio,S.patEstr,S.patEstrF])!==prima;}
+ return JSON.stringify([S.patrimonio,S.patEstr,S.patEstrF])!==prima||vCh;}
 const vincAt=ym=>{let v=null;((S.vincolato||{}).fineco||[]).forEach(r=>{if(r.da<=ym)v=r.importo;});return v;};
 const estCovers=(Y,m,k)=>{const ym=`${Y}-${String(m+1).padStart(2,"0")}`;return k==="revolut"?(S.patEstr||[]).includes(ym):(S.patEstrF||[]).includes(ym)&&vincAt(ym)!=null;};
 const estCell=(Y,m,k,path)=>estCovers(Y,m,k)?`<span class="est-c" title="Saldo di fine mese dall'estratto conto">${fmt(getP(S,path))}<span class="nm">estratto</span></span>`:inp(path);
@@ -2785,12 +2827,13 @@ function movBody(ymSel,parts){parts=parts||{};const d=movLoad(),L=movMesi();
  const q=(d.quadratura||[]).filter(x=>x.mese===ym);
  const qc=x=>`<span class="mq ${x.ok===true?"ok":x.ok===false?"ko":"na"}" title="${x.ok===false&&x.differenza!=null?"differenza "+fmt(x.differenza):""}">${esc(x.conto)} ${x.ok===true?"✓ quadra":x.ok===false?"⚠ non quadra"+(x.differenza!=null?" ("+fmt(x.differenza,"sign")+")":""):"· primo mese, non verificabile"}${x.parziale?" · file parziale":""}<small>${fmt(x.inizio)} → ${fmt(x.fine)}</small></span>`;
  const opt=(sel,prop)=>`<option value="">— scegli —</option>${MOV_CAT.map(([c,l])=>`<option value="${c}" ${c===(sel||prop)?"selected":""}>${l}</option>`).join("")}`;
- const riv=d.movimenti.filter(m=>m.rivedere&&m.data.startsWith(ym)),rivAll=d.movimenti.filter(m=>m.rivedere).length;
+ const PRr=movPrest(),riv=d.movimenti.filter(m=>m.rivedere&&!PRr[m.id]&&m.data.startsWith(ym)),rivAll=d.movimenti.filter(m=>m.rivedere&&!PRr[m.id]).length; /* v76: un movimento legato a un prestito non è più da rivedere */
  const regK=new Set((d.regole||[]).map(r=>r.chiave)),pend=m=>MOV_PEND[m.id]||{};
  const nAn={};d.movimenti.forEach(m=>{if(m.chiave)nAn[m.chiave]=(nAn[m.chiave]||0)+1;});
  const abbT=m=>{const pq=movPrest()[m.id];if(pq)return `<span class="chip mv-abb" title="Legato a un prestito: non entra nei conteggi">${pq.t==="dato"?"prestito a":"restituzione da"} ${esc(pq.chi)}</span> `;const x=movAbb()[m.id];return (movNota(m.id)?`<em class="mv-nt">${esc(movNota(m.id))}</em> `:"")+(x?`<span class="chip mv-abb" title="Abbinato: non entra nei conteggi">↔ ${x.ref?"rimborso del pagamento":"pagamento rimborsato"} del ${dIt(x.data).slice(0,5)} <button class="lnk" data-act="mov-sep" data-id="${x.ref?m.id:x.p}">separa</button></span> `:"");};
+ const prBtn=m=>READONLY||movPrest()[m.id]||movAbb()[m.id]?"":(S.prestiti||[]).filter(p=>prParte(p,m,d.movimenti)).map(p=>`<button class="btn ghost sm" data-act="pr-mov" data-p="${p.id}" data-m="${m.id}">${Math.abs(-m.importo-p.importo)<=1?"È il":"È una parte del"} prestito a ${esc(p.chi)}</button>`).join("");
  const riga=(m,edit)=>`<div class="mvr${m.importo>0?" in":""}${movAbb()[m.id]||movPrest()[m.id]?" abb":""}" data-c="${m.cat||""}" data-q="${esc(((m.descr||"")+" "+(m.dett||"")+" "+m.tipo+" "+m.conto).toLowerCase())}"><span class="mvd">${dIt(m.data).slice(0,5)}</span><span class="mvt"><b>${esc(m.descr||m.tipo)}</b><small>${esc(m.conto)} · ${esc(m.tipo)}${m.carta?" · carta di credito":""}${m.orig==="regola"?" · regola":""}${m.orig==="scelta"?" · scelta tua":""}</small>${abbT(m)}${edit?"":linkTag(m)}${m.dett&&m.dett!==m.descr?`<em>${esc(m.dett)}</em>`:""}</span><span class="mvi">${fmt(m.importo,"sign")}</span>
-  ${edit?`<span class="mve"><select class="in sel mv-cat" data-id="${m.id}" aria-label="Categoria">${opt(pend(m).cat!=null?pend(m).cat:(m.proposta||m.cat))}</select><label class="mvk" title="Usa la stessa categoria per i prossimi movimenti con questa controparte"><input type="checkbox" class="mv-ric" data-id="${m.id}" ${(pend(m).ric!=null?pend(m).ric:m.proposta!=="straord")?"checked":""}> sempre</label><button class="btn sm" data-act="mov-ok" data-id="${m.id}">✓</button></span>`
+  ${edit?`<span class="mve"><select class="in sel mv-cat" data-id="${m.id}" aria-label="Categoria">${opt(pend(m).cat!=null?pend(m).cat:(m.proposta||m.cat))}</select><label class="mvk" title="Usa la stessa categoria per i prossimi movimenti con questa controparte"><input type="checkbox" class="mv-ric" data-id="${m.id}" ${(pend(m).ric!=null?pend(m).ric:m.proposta!=="straord")?"checked":""}> sempre</label><button class="btn sm" data-act="mov-ok" data-id="${m.id}">✓</button>${prBtn(m)}</span>`
    :`<span class="mve"><select class="in sel mv-set" data-id="${m.id}" aria-label="Categoria">${opt(m.cat)}</select><label class="mvk" title="Spuntato: questa controparte ha una regola e i suoi movimenti si classificano da soli"><input type="checkbox" class="mv-ric2" data-id="${m.id}" ${regK.has(m.chiave)?"checked":""}> sempre${regK.has(m.chiave)&&m.orig==="scelta"?" <small>(eccezione)</small>":""}</label>${linkSel(m)}</span>`}</div>`;
  {const mn=MESE_L(ym).toLowerCase();
   const usc=MOV_CAT.filter(c=>c[2]==="u").map(([k,l])=>[l+(N.alloc[k]?" ≈":""),Math.max(-N.net[k],0),MOV_COL[k],k]).concat(N.amz?[["Acquisti con buoni Amazon",N.amz,MOV_COL.amz,"amz"]]:[]).filter(x=>x[1]>0.005);
@@ -2809,7 +2852,7 @@ function movBody(ymSel,parts){parts=parts||{};const d=movLoad(),L=movMesi();
    {const ab=mv.filter(m=>AB[m.id]&&(m.cat||"")===key);if(ab.length)nota=(nota?nota+" ":"")+`Non contati perché abbinati (acquisto ↔ rimborso): ${ab.map(m=>`${esc(m.descr||m.tipo)} ${fmt(m.importo,"sign")} del ${dIt(m.data).slice(0,5)} ↔ ${AB[m.id].ref?"pagamento":"rimborso"} del ${dIt(AB[m.id].data).slice(0,5)}${AB[m.id].data.slice(0,7)!==ym?" "+MESE_L(AB[m.id].data.slice(0,7)).toLowerCase():""} <button class="lnk" data-act="mov-sep" data-id="${AB[m.id].ref?m.id:AB[m.id].p}">separa</button>`).join(" · ")}.`;}
    return `${nota?`<p class="note">${nota}</p>`:""}${L.length?`<div class="mvl-mini">${L.map(m=>`<div class="mvr-m${m.importo>0?" in":""}" data-act="mvrow" role="button" tabindex="0" aria-expanded="false" title="Tocca per cambiare categoria"><span class="mvd">${dIt(m.data).slice(0,5)}</span><span class="mvt"><b>${esc(m.descr||m.tipo)}</b><small>${esc(m.conto)}${m.dett&&m.dett!==m.descr?" · "+esc(m.dett):""}${m.orig==="regola"?" · regola":m.orig==="scelta"?" · scelta tua":""}</small>${movNota(m.id)?`<em class="mv-nt">${esc(movNota(m.id))}</em>`:""}</span><span class="mvi">${fmt(m.importo,"sign")}</span></div><div class="mvr-ed" hidden>${m.cat==="straord"||movNota(m.id)?`<label>A cosa è servita <input class="in mv-note" data-id="${m.id}" value="${esc(movNota(m.id))}" maxlength="140" placeholder="es. telefono nuovo" ${READONLY?"disabled":""}></label>`:""}<label>Categoria <select class="in sel mv-set" data-ed="1" data-id="${m.id}" ${READONLY?"disabled":""}>${opt(m.cat)}</select></label>${(()=>{const nA=(nAn[m.chiave]||1)-1;return `<label class="mv-an-l"><input type="checkbox" class="mv-an" data-id="${m.id}" ${READONLY?"disabled":""}> Applica anche ${nA?`agli altri ${nA===1?"movimento":nA+" movimenti"} di «${esc(m.descr||m.tipo)}» in memoria`:`ai movimenti di «${esc(m.descr||m.tipo)}»`} e a quelli futuri</label>`;})()}${linkSel(m)?`<label>Collegato a ${linkSel(m)}</label>`:""}${(()=>{if(movPrest()[m.id]||READONLY)return "";const pa=(S.prestiti||[]).filter(p=>p.data<=m.data);
    if(m.importo>0)return pa.filter(p=>prRes(p)>0.005).map(p=>`<button class="btn ghost sm" data-act="pr-rok" data-p="${p.id}" data-m="${m.id}">È una restituzione del prestito a ${esc(p.chi)}</button>`).join("");
-   return (S.prestiti||[]).filter(p=>!p.mov&&Math.abs(-m.importo-p.importo)<=1&&Math.abs(dDiff(m.data,p.data))<=10).map(p=>`<button class="btn ghost sm" data-act="pr-mov" data-p="${p.id}" data-m="${m.id}">È il prestito a ${esc(p.chi)}</button>`).join("");})()}<small>${regK.has(m.chiave)?"Questa controparte ha già una regola. ":""}Con la casella spuntata la scelta diventa la regola della controparte (vale per tutti i suoi movimenti, tranne quelli impostati a mano uno per uno); senza, cambia solo questo movimento. Puoi spuntare la casella prima di scegliere, oppure dopo per estendere la categoria attuale.</small></div>`).join("")}</div><p class="mvl-tot">${L.length} ${L.length===1?"movimento":"movimenti"} · totale <b>${fmt(sum(L.map(m=>m.importo)),"sign")}</b></p>`:key==="amz"?"":`<p class="muted">Nessun movimento sui conti in questa categoria.</p>`}`;};
+   return prBtn(m);})()}<small>${regK.has(m.chiave)?"Questa controparte ha già una regola. ":""}Con la casella spuntata la scelta diventa la regola della controparte (vale per tutti i suoi movimenti, tranne quelli impostati a mano uno per uno); senza, cambia solo questo movimento. Puoi spuntare la casella prima di scegliere, oppure dopo per estendere la categoria attuale.</small></div>`).join("")}</div><p class="mvl-tot">${L.length} ${L.length===1?"movimento":"movimenti"} · totale <b>${fmt(sum(L.map(m=>m.importo)),"sign")}</b></p>`:key==="amz"?"":`<p class="muted">Nessun movimento sui conti in questa categoria.</p>`}`;};
   const legLi=(box,tot)=>([l,v,c,key])=>li(c,l,v,tot).replace("<li>",`<li class="lk" data-act="mvleg" data-k="${box}-${key}" role="button" tabindex="0" aria-expanded="${MOV_LEG.has(box+"-"+key)}" title="Mostra i movimenti">`)+`<li class="mvleg-p" data-p="${box}-${key}" ${MOV_LEG.has(box+"-"+key)?"":"hidden"}>${legList(key,box)}</li>`;
   const card=(t,arr,tot,lab,box)=>`<div class="box mvpie"><h3>${t} <small>${mn}</small></h3><div class="mvpie-in">${donut(arr.map(x=>x.slice(0,3)),150,18,t+" di "+mn,1,tot,lab)}<ul class="pleg pleg-k">${arr.map(legLi(box,tot)).join("")||`<li><span class="muted">Nessun dato</span></li>`}</ul></div><p class="note mvleg-h">Tocca una voce per vedere i movimenti.</p></div>`;
   parts.pies=[card("Entrate",ent,tE,"entrate","e"),card("Uscite",usc,tU,"uscite nette","u")];parts.entC={tot:tE,voci:ent};}
@@ -2890,12 +2933,12 @@ view.addEventListener("click",e=>{const b=e.target.closest("[data-act^='pr-']");
  const a=b.dataset.act,P=(S.prestiti||[]).find(p=>p.id===b.dataset.p),val=id=>(document.getElementById(id)||{}).value||"";
  if(a==="pr-add"){const chi=val("pr-chi").trim(),dt=val("pr-data"),pi=parseIt(val("pr-imp"));
   if(!chi){document.getElementById("pr-chi").focus();return;}if(!/^\d{4}-\d{2}-\d{2}$/.test(dt)){document.getElementById("pr-data").focus();return;}if(!pi.ok||!(pi.v>0)){document.getElementById("pr-imp").focus();return;}
-  S.prestiti=[...(S.prestiti||[]),{id:uid(),chi,data:dt,importo:Math.round(pi.v*100)/100,nota:val("pr-nota").trim().slice(0,140),mov:"",rest:[],no:[]}];PR_OPEN=false;}
+  S.prestiti=[...(S.prestiti||[]),{id:uid(),chi,data:dt,importo:Math.round(pi.v*100)/100,nota:val("pr-nota").trim().slice(0,140),movs:[],rest:[],no:[]}];PR_OPEN=false;}
  else if(!P)return;
  else if(a==="pr-del"){if(!confirm(`Eliminare il prestito a «${P.chi}» (${fmt(P.importo)})? I movimenti collegati tornano nelle categorie.`))return;S.prestiti=S.prestiti.filter(p=>p!==P);}
- else if(a==="pr-mov"){P.mov=b.dataset.m;}
- else if(a==="pr-movx"){P.mov="";}
- else if(a==="pr-no"){P.no=[...new Set([...(P.no||[]),b.dataset.m])];}
+ else if(a==="pr-mov"){P.movs=[...new Set([...(P.movs||[]),...String(b.dataset.m||"").split(",").filter(Boolean)])];PR_BOX=true;}
+ else if(a==="pr-movx"){P.movs=(P.movs||[]).filter(x=>x!==b.dataset.m);}
+ else if(a==="pr-no"){P.no=[...new Set([...(P.no||[]),...String(b.dataset.m||"").split(",").filter(Boolean)])];}
  else if(a==="pr-rok"){const m=(movLoad()||{movimenti:[]}).movimenti.find(x=>x.id===b.dataset.m);if(!m)return;
   /* se c'era una restituzione segnata a mano (anche prevista) dello stesso importo entro 45 giorni, diventa questa */
   const im=Math.round(m.importo*100)/100,j=(P.rest||[]).findIndex(r=>!r.mov&&Math.abs(r.importo-im)<=0.011&&Math.abs(dDiff(r.data,m.data))<=45);
